@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import type { ConversationSourceReference } from './api'
 import { screeningMethodLabel } from './screeningMethods'
 import { sessionStorage } from './authStorage'
+import { workspaceNavigationWindow } from './kairosDesktopViewport'
 import { clientServiceMenus, isPageId, workspaceMenus } from './navigation'
 import { normalizeWorkspaceRoute, parseWorkspaceRoute, persistWorkspaceRoute, workspaceRouteHash, type WorkspaceRoute } from './workspaceRoute'
 import type { ServiceResearchDraft } from './clientServiceResearchDraft'
@@ -65,7 +66,7 @@ function savedTab({ seed, ...tab }: WorkspaceTab): WorkspaceTab {
 }
 
 function initialState(): TabState {
-  const route = parseWorkspaceRoute(window.location.hash) ?? freshRoute
+  const route = parseWorkspaceRoute(workspaceNavigationWindow().location.hash) ?? freshRoute
   try {
     const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) || 'null') as TabState | null
     if (saved && Array.isArray(saved.tabs)) {
@@ -91,6 +92,7 @@ function initialState(): TabState {
 
 /** The URL follows the active tab; background location updates never take focus. */
 export function useWorkspaceTabs() {
+  const navigationWindow = workspaceNavigationWindow()
   const [state, setState] = useState<TabState>(initialState)
   const current = useRef(state)
   current.current = state
@@ -100,9 +102,10 @@ export function useWorkspaceTabs() {
     const active = next.tabs.find(tab => tab.id === next.activeId)!
     if (history) {
       const hash = workspaceRouteHash(active.route)
-      if (window.location.hash !== hash || window.history.state?.workspaceTabId !== active.id) {
-        window.history[replace ? 'replaceState' : 'pushState']({ workspaceTabId: active.id }, '', hash)
+      if (navigationWindow.location.hash !== hash || navigationWindow.history.state?.workspaceTabId !== active.id) {
+        navigationWindow.history[replace ? 'replaceState' : 'pushState']({ workspaceTabId: active.id }, '', hash)
       }
+      if (navigationWindow !== window && window.location.hash !== hash) window.history.replaceState(null, '', hash)
       persistWorkspaceRoute(active.route)
     }
     try { sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ ...next, tabs: next.tabs.map(savedTab) })) } catch { /* Tabs still work in memory. */ }
@@ -248,13 +251,13 @@ export function useWorkspaceTabs() {
   useLayoutEffect(() => {
     publish(current.current, true)
     const restore = () => {
-      const route = parseWorkspaceRoute(window.location.hash)
-      if (!route && window.location.hash && !window.location.hash.startsWith('#/')) return
+      const route = parseWorkspaceRoute(navigationWindow.location.hash)
+      if (!route && navigationWindow.location.hash && !navigationWindow.location.hash.startsWith('#/')) return
       const target = route ?? freshRoute, previous = current.current
-      const selected = previous.tabs.find(tab => tab.id === window.history.state?.workspaceTabId && workspaceRouteHash(tab.route) === workspaceRouteHash(target))
+      const selected = previous.tabs.find(tab => tab.id === navigationWindow.history.state?.workspaceTabId && workspaceRouteHash(tab.route) === workspaceRouteHash(target))
         ?? previous.tabs.find(tab => workspaceRouteHash(tab.route) === workspaceRouteHash(target))
       if (selected) { if (selected.id !== previous.activeId) publish({ ...previous, activeId: selected.id }, true); return }
-      const historicalTab = previous.tabs.find(tab => tab.id === window.history.state?.workspaceTabId && tab.route.page === target.page)
+      const historicalTab = previous.tabs.find(tab => tab.id === navigationWindow.history.state?.workspaceTabId && tab.route.page === target.page)
       if (historicalTab) {
         publish({ ...previous, tabs: previous.tabs.map(tab => tab.id === historicalTab.id ? tabWithRoute(tab, target) : tab), activeId: historicalTab.id }, true)
         return
@@ -262,9 +265,9 @@ export function useWorkspaceTabs() {
       const tab = makeTab(target)
       publish({ ...previous, tabs: [...previous.tabs, tab], activeId: tab.id }, true)
     }
-    window.addEventListener('popstate', restore)
-    window.addEventListener('hashchange', restore)
-    return () => { window.removeEventListener('popstate', restore); window.removeEventListener('hashchange', restore) }
+    navigationWindow.addEventListener('popstate', restore)
+    navigationWindow.addEventListener('hashchange', restore)
+    return () => { navigationWindow.removeEventListener('popstate', restore); navigationWindow.removeEventListener('hashchange', restore) }
   }, [])
 
   return { tabs: state.tabs, activeId: state.activeId, activeTab: state.tabs.find(tab => tab.id === state.activeId)!, canReopen: state.closedTabs.length > 0, open, activate, update, rename, close, closeOthers, closeSide, closeAll, move, reopenClosed, forgetClosedConversation, restore, updateHandoff }

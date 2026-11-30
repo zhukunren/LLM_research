@@ -6,8 +6,8 @@ import { workspaceName } from './workspaceBrand'
 import WorkspaceTooltips from './components/WorkspaceTooltips'
 import { SecuritiesProvider } from './components/StockSearch'
 import { StockInteractionsProvider } from './components/StockMentions'
-import KairosDesktopViewport from './components/KairosDesktopViewport'
-import { getKairosDesktopFrameUrl } from './kairosDesktopViewport'
+import WorkspaceViewport from './components/KairosDesktopViewport'
+import { getWorkspaceFrameUrl, workspaceNavigationWindow } from './kairosDesktopViewport'
 import './tokens.css'
 import './reset-and-shell.css'
 import './components.css'
@@ -52,11 +52,20 @@ import './mobile-workspace.css'
 
 document.title = workspaceName
 
-const desktopFrame = getKairosDesktopFrameUrl(window.location.href, navigator.userAgent)
+const navigationWindow = workspaceNavigationWindow()
+const desktopOnly = document.documentElement.dataset.workspaceLayout === 'desktop'
+const desktopFrame = navigationWindow === window ? getWorkspaceFrameUrl(window.location.href, navigator.userAgent, desktopOnly) : null
+if (navigationWindow !== window) {
+  // Links and sign-in redirects use the visible browser address and its history.
+  window.history.replaceState(null, '', navigationWindow.location.href)
+  const base = document.createElement('base')
+  base.target = '_parent'
+  document.head.append(base)
+}
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    {desktopFrame ? <KairosDesktopViewport address={desktopFrame} />
+    {desktopFrame ? <WorkspaceViewport address={desktopFrame} desktopOnly={desktopOnly} />
       : <WorkspaceTooltips><AuthBoundary><SecuritiesProvider><StockInteractionsProvider><App /></StockInteractionsProvider></SecuritiesProvider></AuthBoundary></WorkspaceTooltips>}
   </React.StrictMode>,
 )

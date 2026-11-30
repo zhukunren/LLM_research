@@ -9,6 +9,12 @@
 - Nginx：`/etc/nginx/sites-available/zjg.dwzq.top`。
 - HTTPS 使用 Certbot 自动续期，deploy hook 重新加载 Nginx。
 
+### 页面显示与登录提示
+
+网页入口 `apps/web/index.html` 的 `data-workspace-layout="desktop"` 让手机和窄窗口也显示完整桌面工作台。移除该属性并重新发布前端，可恢复按窗口宽度切换布局。
+
+登录提示由 Nginx 的 `/etc/nginx/snippets/llmr-login-hint.d/*.conf` 提供。需要提示时，在站点本地片段中用 `set $llmr_login_hint` 设置一段含账号和密码的 HTML。撤下片段并执行 `nginx -t`、重载 Nginx 即可关闭提示，已有登录会话继续有效。
+
 ## 开阳同智远程 MCP
 
 远程地址为 `https://zjg.dwzq.top/mcp`。Nginx 转发到 `127.0.0.1:18861` 上的 `llmr-workbench-mcp`，MCP 调用同机 `18860` 上的投研 API。网关进程和站点专用凭据分别部署，网页继续使用站点原有登录。业务代码基线是 `c0e8879`。
