@@ -11,7 +11,7 @@
 
 ### 页面显示与登录提示
 
-网页入口 `apps/web/index.html` 默认使用 `data-workspace-layout="tabs"`。窗口宽度在 900 像素以内时保留工作区标签，从左上角打开侧栏，研究和选股输入区靠近页面顶部。另可设为 `desktop` 以等比预览完整桌面，或移除该属性以启用手机底栏。修改入口后需重新发布前端。
+网页入口 `apps/web/index.html` 默认使用 `data-workspace-layout="desktop"`。手机、电脑和开阳内嵌窗口都显示完整桌面工作台。窗口小于 1280 像素时按比例缩放，放大窗口后自动适配。未配置布局属性时也使用桌面版。部署者可显式设置 `tabs` 或 `responsive` 来测试其他布局。修改入口后需重新发布前端。
 
 登录提示由 Nginx 的 `/etc/nginx/snippets/llmr-login-hint.d/*.conf` 提供。需要提示时，在站点本地片段中用 `set $llmr_login_hint` 设置一段含账号和密码的 HTML。撤下片段并执行 `nginx -t`、重载 Nginx 即可关闭提示，已有登录会话继续有效。
 

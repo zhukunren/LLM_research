@@ -28,7 +28,7 @@ def check_desktop(page):
     page.keyboard.press("Control+k")
     expect(frame.locator(".quick-navigation")).to_be_visible()
     page.keyboard.press("Escape")
-    for width, height in ((320, 568), (760, 390), (1440, 900), (320, 568)):
+    for width, height in ((320, 568), (760, 390), (835, 1525), (1440, 900), (320, 568)):
         page.set_viewport_size({"width": width, "height": height})
         page.wait_for_function("""width => {
             const frame = document.querySelector('iframe[data-desktop-workspace]')
@@ -38,6 +38,7 @@ def check_desktop(page):
         expect(menu).to_be_visible()
         expect(frame.get_by_role("tablist", name="工作区标签")).to_be_visible()
         expect(frame.get_by_role("navigation", name="手机主导航")).to_have_count(0)
+        expect(frame.locator(".mobile-app-shell")).to_have_count(0)
     menu.get_by_role("button", name="观察池", exact=True).click()
     page.wait_for_function("location.hash.startsWith('#/observation')")
     page.go_back()
@@ -92,25 +93,32 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", default="http://127.0.0.1:5173")
     modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--responsive", action="store_true", help="Verify the optional phone navigation")
-    modes.add_argument("--desktop", action="store_true", help="Verify the fixed-width desktop preview")
+    modes.add_argument("--responsive", dest="layout", action="store_const", const="responsive", help="Verify the optional phone navigation")
+    modes.add_argument("--tabs", dest="layout", action="store_const", const="tabs", help="Verify the optional compact tabs")
+    modes.add_argument("--desktop", dest="layout", action="store_const", const="desktop", help="Verify the default full desktop layout")
+    parser.set_defaults(layout="desktop")
     args = parser.parse_args()
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
-        for embedded in (False, True):
-            options = {"user_agent": "Mozilla/5.0 ????/1.1.1 Electron/31.7.7"} if embedded else {"is_mobile": True, "has_touch": True}
-            page = browser.new_page(viewport={"width": 320, "height": 568}, **options)
-            route = "research/new" if args.desktop or args.responsive else "screening/new"
+        clients = {
+            "desktop": {},
+            "phone": {"user_agent": playwright.devices["Pixel 5"]["user_agent"], "is_mobile": True, "has_touch": True},
+            "kairos": {"user_agent": "Mozilla/5.0 ????/1.1.1 Electron/31.7.7"},
+        }
+        for client, options in clients.items():
+            initial_width = 1440 if client == "desktop" and args.layout == "desktop" else 320
+            page = browser.new_page(viewport={"width": initial_width, "height": 568}, **options)
+            route = "screening/new" if args.layout == "tabs" else "research/new"
             page.goto(f"{args.base_url.rstrip('/')}/#/{route}")
-            if args.desktop:
+            if args.layout == "desktop":
                 check_desktop(page)
                 page.close()
                 continue
-            if not args.responsive:
+            if args.layout == "tabs":
                 check_compact_tabs(page)
                 page.close()
                 continue
-            root = page.frame_locator(".kairos-desktop-viewport") if embedded else page
+            root = page.frame_locator(".kairos-desktop-viewport") if client == "kairos" else page
             navigation = root.get_by_role("navigation", name="手机主导航")
             for destination, label in (("研究", "研究要求"), ("选股", "选股要求")):
                 navigation.get_by_role("button", name=destination, exact=True).click()

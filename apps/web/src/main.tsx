@@ -54,8 +54,8 @@ document.title = workspaceName
 
 const navigationWindow = workspaceNavigationWindow()
 const layout = document.documentElement.dataset.workspaceLayout
-const desktopOnly = layout === 'desktop'
 const tabbedNavigation = layout === 'tabs'
+const desktopOnly = !tabbedNavigation && layout !== 'responsive'
 const desktopFrame = !tabbedNavigation && navigationWindow === window ? getWorkspaceFrameUrl(window.location.href, navigator.userAgent, desktopOnly) : null
 if (navigationWindow !== window) {
   // Links and sign-in redirects use the visible browser address and its history.
