@@ -34,6 +34,7 @@ OPEN_REQUESTS = {
 }
 FILES = (
     "SKILL.md",
+    "references/web-entries.md",
     "references/setup.md",
     "references/project-review.md",
     "references/screening.md",
