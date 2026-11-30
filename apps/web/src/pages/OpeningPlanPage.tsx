@@ -38,7 +38,6 @@ type Status = {
 const initialDraft: Draft = { sections: {}, appliedRequest: '' }
 const initialContent: Content = { sections: {}, theme: defaultCardTheme }
 const requestPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/
-const adviser = `投资顾问：${fixedDisclosure.adviser}　执业编码：${fixedDisclosure.license}`
 const weekday = new Intl.DateTimeFormat('zh-CN', { weekday: 'long', timeZone: 'UTC' })
 const submission = (request: Request) => ({
   request_id: request.id, plan_date: request.date, model_mode: request.modelMode, generation_focus: request.generationFocus,
@@ -190,6 +189,9 @@ function OpeningPlanEditor({ date, pane, onSwitchPane, mode, setMode, saving, se
   const dirty = !sameContent(baseline, content) || (!!draft.appliedRequest && draft.appliedRequest !== sourceId)
   const isDraft = !saved || dirty
   const preview = useClientCardPreview(endpoint + '/preview' + (isDraft ? '?draft=true' : ''), JSON.stringify({ plan_date: date, ...content }))
+  const adviser = preview.signature
+    ? `投资顾问：${preview.signature.adviser || '待填写'}　执业编码：${preview.signature.license || '待填写'}`
+    : preview.signatureError ? '投顾落款暂未读取' : '正在读取投顾落款…'
   const basis = useRef({ sections: baseline.sections, saved: !!saved, sourceId })
   basis.current = { sections: baseline.sections, saved: !!saved, sourceId }
 
@@ -301,7 +303,7 @@ function OpeningPlanEditor({ date, pane, onSwitchPane, mode, setMode, saving, se
   }
 
   async function copy() {
-    if (!canExport) return
+    if (!canExport || !preview.signature) return
     try {
       await navigator.clipboard.writeText(outgoing)
       setCopyError('')
@@ -416,12 +418,13 @@ function OpeningPlanEditor({ date, pane, onSwitchPane, mode, setMode, saving, se
           {mode === 'image' && <span>{preview.preview ? `${preview.preview.width} × ${preview.preview.height} px` : preview.error ? '预览暂不可用' : '正在同步…'}</span>}
         </>}
         status={<>
+          {preview.signatureError && <button type="button" className="text-button workspace-button" onClick={preview.retry}>重新读取投顾落款</button>}
           {isDraft && <p>{canExport ? '保存本次卡片后可导出成品' : '填写任意段落后即可导出'}</p>}
           {copyError && <p role="alert" className="workspace-error">{copyError}</p>}
           {notice && <p role="status" className="workspace-feedback-success"><Check size={15} />{notice}</p>}
         </>}
         actions={<>
-          <button type="button" className="secondary-button workspace-button" disabled={!canExport} onClick={() => void copy()}><Copy size={15} />复制文案</button>
+          <button type="button" className="secondary-button workspace-button" disabled={!canExport || !preview.signature} onClick={() => void copy()}><Copy size={15} />复制文案</button>
           <button type="button" className="primary-button workspace-button" disabled={!preview.preview || !canExport} onClick={download}><Download size={15} />{downloadLabel}</button>
         </>}
         themes={<ClientThemePicker theme={theme} onSelect={selectTheme} ariaLabel="开盘计划底图" caption="开盘计划专用插画"

@@ -124,12 +124,14 @@ def test_fixed_disclosure_upgrades_legacy_settings_cards_and_all_write_paths(con
     legacy = {**CardContent().model_dump(), 'risk': '市场有风险', 'adviser': '旧姓名', 'license': ''}
     legacy.pop('institution')
     config = service.settings()
+    config.pop('signature')  # Configuration saved before the signature fields existed.
     for template in config['templates']:
         template['content'] = {**legacy, 'conclusion': '保留原有判断'}
     with db.connect() as connection:
         connection.execute('INSERT INTO client_service_settings VALUES(1,?,?,?)', (4, db.json_dump(config), db.utc_now()))
     loaded = client.get('/api/v1/client-service/settings').json()
     assert loaded['revision'] == 4
+    assert loaded['signature'] == {'adviser': '', 'license': ''}
     for template in loaded['templates']:
         assert all(template['content'][key] == value for key, value in FIXED_DISCLOSURE.items())
         assert template['content']['conclusion'] == '保留原有判断'
@@ -147,6 +149,7 @@ def test_fixed_disclosure_upgrades_legacy_settings_cards_and_all_write_paths(con
     assert loaded_card['revision'] == card['revision']
     for content in (loaded_card['content'], loaded_card['template']['content']):
         assert all(content[key] == value for key, value in FIXED_DISCLOSURE.items())
+        assert content['adviser'] == content['license'] == ''
     response = client.put(f"/api/v1/client-service/cards/{card['id']}", json={
         'revision': card['revision'], 'content': {**legacy, 'risk': '', 'institution': '', 'conclusion': '保留此次编辑'},
     })
@@ -169,6 +172,57 @@ def test_fixed_disclosure_upgrades_legacy_settings_cards_and_all_write_paths(con
     assert draft.json()['draft'] is True
     assert draft.json()['image_hash'] != preview.json()['image_hash']
     assert draft.json()['regions'] == preview.json()['regions']
+
+
+def test_workspace_signature_survives_legacy_saves_and_drives_all_card_outputs(configured, monkeypatch, tmp_path):
+    from apps.api.app.client_service_robots import card_text
+    from PIL import ImageDraw
+
+    client, _ = configured
+    route = '/api/v1/client-service'
+    original = client.get(route + '/settings').json()
+    assert original['signature'] == {'adviser': '', 'license': ''}
+    assert client.put(route + '/settings', json={**original, 'signature': {'adviser': '甲'}}).status_code == 422
+    signature = {'adviser': '顾问甲', 'license': '001Abc'}
+    saved = client.put(route + '/settings', json={**original, 'signature': {**signature, 'adviser': ' 顾问甲 '}}).json()
+    assert saved['signature'] == signature
+    assert all(t['content']['adviser'] == '顾问甲' and t['content']['license'] == '001Abc' for t in saved['templates'])
+    card = service.start(request('workspace-signature'))
+    assert all(card['content'][k] == v for k, v in signature.items())
+    # A pre-upgrade client can still edit a template without replacing the workspace signature.
+    old_request = {k: v for k, v in saved.items() if k != 'signature'}
+    old_request['templates'][0]['content'].update(adviser='过时', license='OLD')
+    assert client.put(route + '/settings', json=old_request).json()['signature'] == signature
+    assert client.put(route + '/settings', json=saved).status_code == 409
+    second = {'adviser': '顾问乙', 'license': '002XYZ'}
+    latest = client.get(route + '/settings').json()
+    assert client.put(route + '/settings', json={**latest, 'signature': second}).is_success
+    loaded = service.detail(card['id'])
+    assert loaded['revision'] == card['revision']
+    assert '投资顾问：顾问乙\n投顾执业编码：002XYZ' in card_text(loaded)
+
+    drawn = []
+    original_text = ImageDraw.ImageDraw.text
+    def record(draw, xy, text, *args, **kwargs):
+        drawn.append(str(text))
+        return original_text(draw, xy, text, *args, **kwargs)
+    monkeypatch.setattr(ImageDraw.ImageDraw, 'text', record)
+    for path, payload in [
+        ('/preview', {'template': card['template'], 'date': DAY, 'content': card['content'], 'card_id': card['id']}),
+        ('/opening-plans/preview', {'plan_date': DAY, 'sections': {'lead': '用例正文'}}),
+        ('/rebalance-suggestions/preview', {}),
+    ]:
+        drawn.clear()
+        response = client.post(route + path, json=payload)
+        assert response.status_code == 200, response.text[:200]
+        labels = ''.join(drawn)
+        assert '投资顾问：顾问乙' in labels and '投顾执业编码：002XYZ' in labels and '顾问甲' not in labels
+
+    with monkeypatch.context() as other:
+        other.setattr(db, 'DB_PATH', tmp_path / 'other-workspace.db')
+        db.init_db()
+        assert service.settings()['signature'] == {'adviser': '', 'license': ''}
+    assert service.settings()['signature'] == second
 
 
 def test_all_theme_renderers_keep_full_fixed_disclosure_visible_and_read_only(monkeypatch):

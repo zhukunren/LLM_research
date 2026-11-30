@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 
 from . import codex_runtime, conversation_store, research_models, research_turn_service
-from .client_service_contracts import DEFAULT_CARD_THEME, CardContent, GenerateCard, InstantBrief, SLOTS, ServiceSettings, default_settings
+from .client_service_contracts import AdviserSignature, DEFAULT_CARD_THEME, CardContent, GenerateCard, InstantBrief, SLOTS, ServiceSettings, default_settings
 from .client_service_disclosure import with_fixed_disclosure
 from .codex_store import web_evidence
 from .db import connect, json_dump, json_load, utc_now
@@ -39,25 +39,33 @@ def error(status, message):
 
 def settings() -> dict:
     with connect() as db:
-        row = db.execute('SELECT * FROM client_service_settings WHERE singleton=1').fetchone()
+        return _settings(db)
+
+
+def _settings(db) -> dict:
+    row = db.execute('SELECT revision, config_json FROM client_service_settings WHERE singleton=1').fetchone()
     if not row:
         return default_settings().model_dump(mode='json')
     value = json_load(row['config_json'])
+    signature = value.setdefault('signature', AdviserSignature().model_dump())
     for template in value['templates']:
-        template['content'] = with_fixed_disclosure(template['content'])
+        template['content'] = with_fixed_disclosure(template['content'], signature)
     return {**value, 'revision': row['revision']}
 
 
 def save_settings(payload: ServiceSettings) -> dict:
     with connect() as db:
         db.execute('BEGIN IMMEDIATE')
-        row = db.execute('SELECT revision FROM client_service_settings WHERE singleton=1').fetchone()
-        if (row['revision'] if row else 0) != payload.revision:
+        previous = _settings(db)
+        if previous['revision'] != payload.revision:
             error(409, '模板或时间设置已变化，请刷新后再保存。')
         value = payload.model_dump(mode='json')
+        # Clients predating the workspace signature still save schedules and templates.
+        if 'signature' not in payload.model_fields_set:
+            value['signature'] = previous['signature']
         value['revision'] += 1
         for template in value['templates']:
-            template['content']['market_overrides'] = {}
+            template['content'] = with_fixed_disclosure({**template['content'], 'market_overrides': {}}, value['signature'])
         db.execute('INSERT INTO client_service_settings VALUES(1,?,?,?) ON CONFLICT(singleton) DO UPDATE SET revision=excluded.revision,config_json=excluded.config_json,updated_at=excluded.updated_at',
                    (value['revision'], json_dump(value), utc_now()))
     return value
@@ -90,16 +98,16 @@ def _row(card_id):
     return value
 
 
-def _payload(row):
+def _payload(row, signature):
     template = json_load(row['template_json'])
-    template['content'] = with_fixed_disclosure(template['content'])
+    template['content'] = with_fixed_disclosure(template['content'], signature)
     market = json_load(row['market_json']) if row['market_json'] else None
     if market:
         from .client_service_quality import publication_notes
         market['generated_at'] = row['generated_at']
         market['public_notes'] = publication_notes(market)
     return {key: row[key] for key in ('id', 'service_date', 'slot_id', 'cutoff', 'revision', 'state', 'message', 'created_at', 'updated_at', 'generation_focus')} | {
-        'template': template, 'content': with_fixed_disclosure(json_load(row['content_json'])),
+        'template': template, 'content': with_fixed_disclosure(json_load(row['content_json']), signature),
         'market': market,
     }
 
@@ -164,7 +172,8 @@ def start(payload: GenerateCard, *, clock: datetime | None = None, instant=False
     if reused_id := _reusable_card_id(previous, payload):
         return detail(reused_id)
     existing = previous or source_card
-    template = json_load(existing['template_json']) if existing else next(item for item in settings()['templates'] if item['id'] == payload.slot_id)
+    config = settings()
+    template = json_load(existing['template_json']) if existing else next(item for item in config['templates'] if item['id'] == payload.slot_id)
     if instant:
         cutoff = _timestamp(source_card['cutoff']) if source_card else current
     else:
@@ -174,6 +183,7 @@ def start(payload: GenerateCard, *, clock: datetime | None = None, instant=False
         template = {**template, 'id': slot_id, 'title': '即时简报', 'time': cutoff.astimezone(TZ).strftime('%H:%M'),
                     'content': {**style, 'theme': theme or style.get('theme', DEFAULT_CARD_THEME),
                                 'market_overrides': {}, 'headline': '', 'conclusion': '', 'action': '', 'focus': ''}}
+    template['content'] = with_fixed_disclosure(template['content'], config['signature'])
     if cutoff > current:
         error(422, '尚未到这个服务时点，请到对应时间后采集；内容和模板可以提前编辑。')
     available = codex_runtime.availability()
@@ -352,13 +362,14 @@ def refresh(card_id):
 
 
 def detail(card_id):
-    return _payload(refresh(card_id))
+    return _payload(refresh(card_id), settings()['signature'])
 
 
 def list_cards(day: date):
     with connect() as db:
         rows = db.execute('SELECT id FROM client_service_cards WHERE service_date=? ORDER BY created_at', (day.isoformat(),)).fetchall()
-    return [detail(row['id']) for row in rows]
+        signature = _settings(db)['signature']
+    return [_payload(refresh(row['id']), signature) for row in rows]
 
 
 def save_card(card_id, payload):
@@ -369,8 +380,9 @@ def save_card(card_id, payload):
             error(404, '找不到这张时点卡。')
         if row['revision'] != payload.revision:
             error(409, '这张卡片已被修改，请刷新后再保存。')
+        content = with_fixed_disclosure(payload.content.model_dump(), _settings(db)['signature'])
         db.execute('UPDATE client_service_cards SET content_json=?,revision=revision+1,updated_at=? WHERE id=?',
-                   (json_dump(payload.content.model_dump()), utc_now(), card_id))
+                   (json_dump(content), utc_now(), card_id))
     _save_image(card_id)
     return detail(card_id)
 
@@ -378,7 +390,7 @@ def save_card(card_id, payload):
 def _save_image(card_id):
     try:
         from .client_service_images import save_card_image
-        save_card_image(_payload(_row(card_id)))
+        save_card_image(_payload(_row(card_id), settings()['signature']))
     except OSError:
         logger.exception('Client card saved; image can be downloaded again from its data')
 

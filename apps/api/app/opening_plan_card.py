@@ -34,7 +34,7 @@ class OpeningPlanPreview(OpeningPlanContent):
     plan_date: PlanDate
 
 
-def render_opening_plan(card: OpeningPlanPreview, *, regions: list | None = None, draft: bool = False) -> bytes:
+def render_opening_plan(card: OpeningPlanPreview, *, signature: dict | None = None, regions: list | None = None, draft: bool = False) -> bytes:
     content = {key: without_web_links(body).strip() for key, body in card.sections.items()}
     has_body = any(content.values())
     groups = []
@@ -60,7 +60,7 @@ def render_opening_plan(card: OpeningPlanPreview, *, regions: list | None = None
     note = content.get('data_note')
     note_lines = _lines(f'数据说明 / {note}', _font(24), 936) if note else []
     body_end = BODY_TOP + sum(height for _, _, _, height, _ in groups) + len(note_lines) * 38 + 54
-    layout = CardLayout(card.theme, body_end, regions, risk=STYLE['risk'])
+    layout = CardLayout(card.theme, body_end, regions, signature=signature, risk=STYLE['risk'])
     layout.masthead(themed_masthead(card.theme, 'opening-plan'), brand='对客服务', title='开盘计划',
                     edition='O P E N I N G   P L A N', time='盘前', date=date_label, caption='北京时间', draft=draft)
     y = BODY_TOP

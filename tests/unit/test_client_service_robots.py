@@ -19,10 +19,15 @@ from apps.api.app.rebalance_card import RebalanceCard
 WEBHOOK = 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=test-only-secret-key'
 
 
+TEST_SIGNATURE = {"adviser": "示例顾问", "license": "TEST001"}
+
+
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
     monkeypatch.setattr(db, 'DB_PATH', tmp_path / 'robots.db')
     db.init_db()
+    from apps.api.app.client_service_contracts import ServiceSettings
+    service.save_settings(ServiceSettings(**{**service.settings(), 'signature': TEST_SIGNATURE}))
     app = FastAPI(); app.include_router(router)
     calls = []
     class Session:
@@ -119,7 +124,7 @@ def test_send_requires_ready_card_and_matching_revision(setup, monkeypatch):
     body['revision'] = 2
     assert client.post(endpoint, json=body).status_code == 422
     assert not calls
-    card.update(state='ready', market={'summary': 'test'})
+    card.update(state='ready', market={'summary': 'test'}, content=TEST_SIGNATURE)
     monkeypatch.setattr(robots, 'render_card', lambda _: b'png-test')
     assert client.post(endpoint, json=body).json()['state'] == 'sent'
     image = calls[0][1]['json']['image']
@@ -130,7 +135,7 @@ def test_send_requires_ready_card_and_matching_revision(setup, monkeypatch):
 def test_text_byte_limit_is_checked_without_truncating_customer_copy(setup, monkeypatch):
     client, calls = setup
     robot = create(client)
-    monkeypatch.setattr(service, 'detail', lambda _: {'revision': 0, 'state': 'ready', 'market': {'summary': 'test'}})
+    monkeypatch.setattr(service, 'detail', lambda _: {'revision': 0, 'state': 'ready', 'market': {'summary': 'test'}, 'content': TEST_SIGNATURE})
     monkeypatch.setattr(robots, 'card_text', lambda _: '测' * 683)
     response = client.post('/api/v1/client-service/robots/' + robot['id'] + '/send', json={'request_id': 'too-long', 'kind': 'text', 'card_id': '00000000-0000-4000-8000-000000000001', 'revision': 0})
     assert response.status_code == 422 and not calls
@@ -144,7 +149,7 @@ def test_robot_text_keeps_source_names_and_full_disclosure_without_links(setup, 
     robot = create(client)
     template = default_settings().templates[2].model_dump()
     card = {'service_date': '2026-11-16', 'template': template, 'state': 'ready', 'revision': 0,
-            'content': {**template['content'], 'risk': '旧风险提示', 'adviser': '旧姓名', 'license': '', 'institution': '',
+            'content': {**template['content'], 'risk': '旧风险提示', **TEST_SIGNATURE, 'institution': '',
                         'conclusion': '等待[公告](https://example.com/filing_(today))核对。'},
             'market': {'summary': '文案排版测试（www.example.cn/market）。', 'metrics': [],
                        'sources': [{'title': '交易所公告', 'url': 'https://example.com/report'},
@@ -154,7 +159,7 @@ def test_robot_text_keeps_source_names_and_full_disclosure_without_links(setup, 
     response = client.post('/api/v1/client-service/robots/' + robot['id'] + '/send', json=body)
     assert response.status_code == 200 and response.json()['state'] == 'sent'
     text = calls[0][1]['json']['text']['content']
-    assert text.endswith('\n'.join(disclosure_lines()))
+    assert text.endswith('\n'.join(disclosure_lines(TEST_SIGNATURE)))
     assert text.count('风险提示：') == 1
     assert '旧风险提示' not in text and '旧姓名' not in text
     assert '等待公告核对。' in text and '文案排版测试。' in text
@@ -221,7 +226,7 @@ def test_content_batch_delivers_to_selected_groups_once_and_risk_monitor_surface
     second = create(client, name="二组", webhook=WEBHOOK.replace("test-only-secret-key", "test-other-secret-key"))
     create(client, name="已停用组", enabled=False, webhook=WEBHOOK.replace("test-only-secret-key", "test-paused-secret-key"))
     prefix = "/api/v1/client-service/robots"
-    text = "今日观察公开信息，具体执行由投顾核对。\n" + "\n".join(disclosure_lines())
+    text = "今日观察公开信息，具体执行由投顾核对。\n" + "\n".join(disclosure_lines(TEST_SIGNATURE))
     for robot in [first, second]:
         payload = {"request_id": "batch-id:" + robot["id"], "kind": "text", "content_text": text}
         route = prefix + "/" + robot["id"] + "/send"
@@ -241,15 +246,34 @@ def test_content_batch_delivers_to_selected_groups_once_and_risk_monitor_surface
     assert "test-other-secret-key" not in risks.text
 
 
+def test_outgoing_review_uses_the_configured_signature_and_flags_an_unconfigured_workspace(setup):
+    from apps.api.app.client_service_contracts import ServiceSettings
+
+    client, calls = setup
+    route = '/api/v1/client-service/robots/review'
+    content = {'text': '今日市场观察。\n' + '\n'.join(disclosure_lines(TEST_SIGNATURE))}
+    assert client.post(route, json=content).json()['passed']
+    for signature in ({'adviser': '另一位顾问', 'license': 'B002'}, {'adviser': '', 'license': ''}):
+        service.save_settings(ServiceSettings(**{**service.settings(), 'signature': signature}))
+        issues = client.post(route, json=content).json()['issues']
+        assert [item['code'] for item in issues] == ['signature']
+    assert not calls
+
+
 def test_group_send_can_use_a_themed_rebalance_card(setup, monkeypatch):
     client, calls = setup
     robot = create(client)
     card = RebalanceCard(theme="jade", product="投顾产品", code="603650", name="测试股票", direction="开仓",
                          before="0", after="5", price="46.70", reason="核对公告。")
-    monkeypatch.setattr(robots, "render_rebalance_card", lambda draft: b"test-image-" + draft.theme.encode())
-    response = client.post("/api/v1/client-service/robots/" + robot["id"] + "/send", json={
-        "request_id": "group-image", "kind": "image", "suggestion": card.model_dump(),
-    })
+    def render(draft, *, signature):
+        assert signature == TEST_SIGNATURE
+        return b"test-image-" + draft.theme.encode()
+    monkeypatch.setattr(robots, "render_rebalance_card", render)
+    route = "/api/v1/client-service/robots/" + robot["id"] + "/send"
+    payload = {"request_id": "group-image", "kind": "image", "suggestion": card.model_dump()}
+    stale = client.post(route, json={**payload, "expected_signature": {"adviser": "旧顾问", "license": "OLD"}})
+    assert stale.status_code == 409 and not calls
+    response = client.post(route, json={**payload, "expected_signature": TEST_SIGNATURE})
     assert response.status_code == 200 and response.json()["state"] == "sent"
     assert base64.b64decode(calls[0][1]["json"]["image"]["base64"]) == b"test-image-jade"
 

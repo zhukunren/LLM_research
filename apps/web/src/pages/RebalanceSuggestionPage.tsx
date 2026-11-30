@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Check, Copy, Download, Image, Maximize2, Send } from 'lucide-react'
 import { api } from '../api'
-import { cardThemes, defaultCardTheme, disclosureLines, isGenerationFocus, marketTime, withoutWebLinks, type CardTheme, type RebalanceCardContent } from '../clientService'
+import { cardThemes, defaultCardTheme, disclosureLines, isGenerationFocus, marketTime, withoutWebLinks, type AdviserSignature, type CardTheme, type RebalanceCardContent } from '../clientService'
 import { ClientCardFullscreen, ClientCardImageStage, ClientCardPreviewSwitch, type CardPreviewMode } from '../components/ClientCardPreview'
 import { ClientBroadcastPanel } from '../components/ClientRobotOperations'
 import ClientThemePicker from '../components/ClientThemePicker'
@@ -41,7 +41,7 @@ type Status = {
   generation_focus?: string
 } & (Collected | { state: 'awaiting_agent' | 'running' | 'no_evidence' | 'failed' | 'cancelled' })
 type SuccessfulStatus = Extract<Status, Collected>
-type Broadcast = { text: string; card?: RebalanceCardContent; image?: string }
+type Broadcast = { text: string; signature: AdviserSignature; card?: RebalanceCardContent; image?: string }
 
 const normalizeCode = (code: string) => code.trim().toUpperCase()
 const submission = (request: Request) => ({
@@ -147,7 +147,7 @@ export default function RebalanceSuggestionPage() {
   const imageValues: Fields = { product: draft.product, code, name, direction, before: draft.before, after: draft.after,
     price: draft.price, reason: draft.reason, basis: draft.basis }
   const card: RebalanceCardContent = { ...imageValues, theme }
-  const { preview: currentPreview, visible: visiblePreview, error: previewError, retry: retryPreview } =
+  const { preview: currentPreview, visible: visiblePreview, signature, signatureError, error: previewError, retry: retryPreview } =
     useClientCardPreview(endpoint + '/preview', JSON.stringify(card))
 
   const text = [
@@ -160,7 +160,7 @@ export default function RebalanceSuggestionPage() {
     ].join('\n'),
     clean(draft.reason) && `调仓理由：${clean(draft.reason)}`,
     clean(draft.basis) && `调仓依据：${clean(draft.basis)}`,
-    disclosureLines.join('\n'),
+    signature ? disclosureLines(signature).join('\n') : signatureError ? '投顾落款暂未读取' : '正在读取投顾落款…',
   ].filter(Boolean).join('\n\n')
 
   useEffect(() => {
@@ -230,7 +230,7 @@ export default function RebalanceSuggestionPage() {
   }
 
   async function copy() {
-    if (!ready) return
+    if (!ready || !signature) return
     try {
       await navigator.clipboard.writeText(text)
       setActionError('')
@@ -303,15 +303,17 @@ export default function RebalanceSuggestionPage() {
             : previewError ? '预览暂不可用' : '正在同步…'}</span>}
         </>}
         status={<>
+          {signatureError && <button type="button" className="text-button workspace-button" onClick={retryPreview}>重新读取投顾落款</button>}
+          {ready && signature && !signature.adviser && <p>请在「生成计划与模板」填写投顾落款后再群发。</p>}
           {!ready && <p>填齐产品、股票、方向、前后仓位和参考价格后即可导出。</p>}
           {actionError && <p role="alert" className="workspace-error">{actionError}</p>}
           {notice && <p role="status" className="workspace-feedback-success"><Check size={15} />{notice}</p>}
         </>}
         actions={<>
-          <button type="button" className="secondary-button workspace-button" onClick={() => void copy()} disabled={!ready}><Copy size={16} />复制文案</button>
+          <button type="button" className="secondary-button workspace-button" onClick={() => void copy()} disabled={!ready || !signature}><Copy size={16} />复制文案</button>
           <button type="button" className="primary-button workspace-button" disabled={!ready || !currentPreview} onClick={download}><Download size={15} />下载图片</button>
-          <button type="button" className="secondary-button workspace-button" disabled={!ready || (previewMode === 'image' && !currentPreview)}
-            onClick={() => setBroadcast({ text, card: currentPreview ? card : undefined, image: currentPreview?.image })}><Send size={15} />发送到群</button>
+          <button type="button" className="secondary-button workspace-button" disabled={!ready || !signature?.adviser || !signature.license || (previewMode === 'image' && !currentPreview)}
+            onClick={() => signature && setBroadcast({ text, signature, card: currentPreview ? card : undefined, image: currentPreview?.image })}><Send size={15} />发送到群</button>
         </>}
         themes={<ClientThemePicker theme={theme} onSelect={selectTheme} ariaLabel="调仓卡片底图" caption="调仓专用底图"
           thumbnail={id => <img className="client-theme-thumbnail rebalance-theme-thumbnail" alt="" loading="lazy" decoding="async"
@@ -352,7 +354,7 @@ export default function RebalanceSuggestionPage() {
     {broadcast && <ConditionWorkspaceDrawer title="内容群发" closeLabel="关闭内容群发" className="client-service-drawer" closeDisabled={sending} onClose={() => setBroadcast(null)}>
       {robots.loading ? <LoadingState label="正在读取群机器人…" /> : robots.error ?
         <p role="alert" className="workspace-error">{robots.error} <button type="button" className="text-button workspace-button" onClick={robots.retry}>重试</button></p> :
-        <ClientBroadcastPanel robots={robots.data?.items || []} text={broadcast.text} card={broadcast.card} image={broadcast.image} onBusy={setSending} />}
+        <ClientBroadcastPanel robots={robots.data?.items || []} text={broadcast.text} expectedSignature={broadcast.signature} card={broadcast.card} image={broadcast.image} onBusy={setSending} />}
     </ConditionWorkspaceDrawer>}
     {fullscreen && <ClientCardFullscreen title="草稿全屏预览" description={themeLabel} theme={themeLabel} downloadLabel="下载图片"
       canDownload={ready && !!currentPreview} onDownload={download} onStep={switchTheme} onClose={() => setFullscreen(false)}>

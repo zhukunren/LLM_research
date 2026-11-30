@@ -10,6 +10,7 @@ import RebalanceSuggestionPage from './RebalanceSuggestionPage'
 vi.mock('../api', async original => ({ ...await original<typeof import('../api')>(), api: vi.fn() }))
 
 const endpoint = '/client-service/rebalance-suggestions'
+const signature = { adviser: '调仓顾问', license: 'REBAL002' }
 const catalog = { items: [
   { stock_code: '603650.SH', name: '彤程新材', market: 'SH' },
   { stock_code: '688012.SH', name: '中微公司', market: 'SH' },
@@ -29,6 +30,7 @@ const preview = {
 }
 
 function supportingResponse(path: string) {
+  if (path === '/client-service/settings') return { signature }
   if (path === '/security-catalog') return catalog
   if (path.startsWith(endpoint + '/quote?')) return quote
   if (path === endpoint + '/preview') return preview
@@ -70,7 +72,7 @@ it('copies a manual exit template with the fixed disclosure and optional paragra
   await user.click(copy)
   expect(clipboard).toHaveBeenCalledWith([
     '投顾产品：丰收成长尊享（全账户）', '股票名称：中微公司 688012', '调仓方向：止盈调出',
-    '仓位变化：6%—0%', '参考价格：262.00', '', ...disclosureLines,
+    '仓位变化：6%—0%', '参考价格：262.00', '', ...disclosureLines(signature),
   ].join('\n'))
   expect(vi.mocked(api).mock.calls.some(([path]) => path === endpoint)).toBe(false)
 })
@@ -113,7 +115,7 @@ it('fills the chosen model draft, opens independent sources and copies plain tex
   expect(text).toContain('调仓依据：' + fixture.basis)
   expect(text).not.toContain('example.com')
   expect(text).not.toContain(focus)
-  expect(text?.endsWith(disclosureLines.join('\n'))).toBe(true)
+  expect(text?.endsWith(disclosureLines(signature).join('\n'))).toBe(true)
 
   view.unmount()
   render(<SecuritiesProvider><RebalanceSuggestionPage /></SecuritiesProvider>)

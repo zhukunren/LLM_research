@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { api, ApiRequestError } from '../api'
-import { marketTime, type RebalanceCardContent } from '../clientService'
+import { marketTime, type AdviserSignature, type RebalanceCardContent } from '../clientService'
 import { useWorkspaceSession } from '../WorkspaceSession'
 import LoadingState from './LoadingState'
 import './client-robot-operations.css'
@@ -11,7 +11,7 @@ type Robot = { id: string; name: string; enabled: boolean; revision?: number }
 type Delivery = { id: string; robot_name: string; state: 'sending' | 'sent' | 'failed' | 'unknown'; message: string; created_at: string }
 type Review = { passed: boolean; issues: { code: string; message: string }[]; bytes: number }
 type Risks = { items: Delivery[]; paused: Pick<Robot, 'name' | 'id'>[] }
-type BroadcastBody = { kind: 'text'; content_text: string } | { kind: 'image'; suggestion: RebalanceCardContent }
+type BroadcastBody = { kind: 'text'; content_text: string } | { kind: 'image'; suggestion: RebalanceCardContent; expected_signature?: AdviserSignature }
 type Batch = { id: string; targets: Robot[]; body: BroadcastBody }
 type Receipt = { id: string; group: string; state: Delivery['state']; message: string }
 const deliveryNames = { sending: '发送中', sent: '已接收', failed: '发送失败', unknown: '结果未确认' }
@@ -99,8 +99,8 @@ export function ClientComplianceReview({ text, onChange }: { text: string; onCha
   </section>
 }
 
-export function ClientBroadcastPanel({ robots, text, onTextChange, card, image, onBusy, onSent }: {
-  robots: Robot[]; text: string; onTextChange?: (value: string) => void; card?: RebalanceCardContent
+export function ClientBroadcastPanel({ robots, text, onTextChange, card, image, expectedSignature, onBusy, onSent }: {
+  robots: Robot[]; text: string; onTextChange?: (value: string) => void; card?: RebalanceCardContent; expectedSignature?: AdviserSignature
   image?: string; onBusy?: (busy: boolean) => void; onSent?: () => void
 }) {
   const [kind, setKind] = useState<'text' | 'image'>(card ? 'image' : 'text')
@@ -117,7 +117,7 @@ export function ClientBroadcastPanel({ robots, text, onTextChange, card, image, 
 
   async function prepare() {
     if (frozen || !text.trim() || !targets.length) return
-    const body: BroadcastBody = kind === 'image' && card ? { kind: 'image', suggestion: card } : { kind: 'text', content_text: text.trim() }
+    const body: BroadcastBody = kind === 'image' && card ? { kind: 'image', suggestion: card, expected_signature: expectedSignature } : { kind: 'text', content_text: text.trim() }
     setBusy('review'); setError(''); setReceipts([]); setReview(null)
     try {
       const result = await reviewText(text, body.kind)

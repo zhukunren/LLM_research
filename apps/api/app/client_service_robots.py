@@ -17,7 +17,7 @@ from PIL import Image
 
 from . import client_service as service
 from .client_service_archive import available_rooms, chat_overview
-from .client_service_contracts import StrictModel
+from .client_service_contracts import AdviserSignature, StrictModel
 from .client_service_disclosure import FIXED_DISCLOSURE
 from .client_service_images import render_card, display_market
 from .client_service_text import contains_return_promise, without_web_links
@@ -45,6 +45,7 @@ class DeliveryInput(StrictModel):
     robot_revision: int | None = Field(default=None, ge=0)
     card_id: str | None = Field(default=None, pattern=r'^[a-f0-9-]{36}$')
     revision: int | None = Field(default=None, ge=0)
+    expected_signature: AdviserSignature | None = None
     content_text: str | None = Field(default=None, max_length=6000)
     suggestion: RebalanceCard | None = None
 
@@ -118,13 +119,15 @@ def robot_chat(robot_id: str):
     return chat_overview(robot['archive_room_id'])
 
 
-def review_content(text: str, *, kind: str = 'text') -> dict:
+def review_content(text: str, *, signature: dict, kind: str = 'text') -> dict:
     issues = []
     if not text.split("风险提示", 1)[0].strip():
         issues.append({"code": "empty", "message": "补充要发送的正文。"})
     if not all(fragment in text for fragment in ("风险提示", "R4", "市场有风险", "投资需谨慎")):
         issues.append({"code": "disclosure", "message": "补齐 R4 风险提示及市场风险说明。"})
-    if not all(FIXED_DISCLOSURE[key] in text for key in ("adviser", "license", "institution")):
+    if not signature['adviser'] or not signature['license']:
+        issues.append({"code": "signature", "message": "请在「生成计划与模板」填写投资顾问姓名和执业编码。"})
+    elif not all(value in text for value in (signature['adviser'], signature['license'], FIXED_DISCLOSURE['institution'])):
         issues.append({"code": "signature", "message": "补齐当前投顾姓名、执业编码和机构落款。"})
     if without_web_links(text) != text:
         issues.append({"code": "link", "message": "从群发文案中去掉网址。"})
@@ -140,7 +143,7 @@ def review_content(text: str, *, kind: str = 'text') -> dict:
 
 @router.post('/review')
 def review_outgoing_content(payload: ReviewInput):
-    return review_content(payload.text, kind=payload.kind)
+    return review_content(payload.text, signature=service.settings()['signature'], kind=payload.kind)
 
 
 def save_robot(payload, robot_id=None):
@@ -235,8 +238,13 @@ def card_text(card):
     lines += [f"来源：{name}" for name in names if name]
     if content.get('market_overrides'):
         lines.append('展示说明：市场展示文字含手工编辑，原始采集记录可在工作台来源中核对。')
-    lines.extend(disclosure_lines())
+    lines.extend(disclosure_lines(content))
     return '\n'.join(line for line in lines if line)
+
+
+def check_reviewed_signature(expected, actual):
+    if expected is not None and (expected.adviser != actual['adviser'] or expected.license != actual['license']):
+        service.error(409, '投顾落款已更新，请重新预览后发送。')
 
 
 def message_payload(payload):
@@ -247,19 +255,21 @@ def message_payload(payload):
     if payload.content_text is not None or payload.suggestion is not None:
         if payload.card_id is not None or payload.revision is not None or (payload.content_text is not None and payload.suggestion is not None):
             service.error(422, '每次群发只能选择一种内容。')
+        signature = service.settings()['signature']
+        check_reviewed_signature(payload.expected_signature, signature)
         if payload.suggestion is not None:
             if payload.kind != 'image' or not payload.suggestion.ready():
                 service.error(422, '请先填齐调仓卡片再群发图片。')
-            text = payload.suggestion.text()
+            text = payload.suggestion.text(signature)
         else:
             if payload.kind != 'text':
                 service.error(422, '请选择文案格式。')
             text = payload.content_text.strip()
-        review = review_content(text, kind=payload.kind)
+        review = review_content(text, signature=signature, kind=payload.kind)
         if not review["passed"]:
             service.error(422, " ".join(issue["message"] for issue in review["issues"]))
         if payload.kind == "image":
-            return _image_payload(render_rebalance_card(payload.suggestion))
+            return _image_payload(render_rebalance_card(payload.suggestion, signature=signature))
         return {'msgtype': 'text', 'text': {'content': text}}
     if not payload.card_id or payload.revision is None:
         service.error(422, '请先选择已保存的卡片。')
@@ -268,6 +278,9 @@ def message_payload(payload):
         service.error(409, '卡片已有更新，请重新核对后发送。')
     if card['state'] != 'ready' or not card['market']:
         service.error(422, '请等待市场采集完成并核对卡片后发送。')
+    check_reviewed_signature(payload.expected_signature, card['content'])
+    if not card['content']['adviser'] or not card['content']['license']:
+        service.error(422, '请在「生成计划与模板」填写投资顾问姓名和执业编码。')
     if payload.kind == 'text':
         value = card_text(card)
         if len(value.encode('utf-8')) > 2048:
@@ -304,7 +317,7 @@ def public_delivery(row):
 @router.post('/{robot_id}/send')
 def send(robot_id: str, payload: DeliveryInput):
     excluded = {'request_id'}
-    excluded.update(field for field in ('content_text', 'suggestion', 'robot_revision') if getattr(payload, field) is None)
+    excluded.update(field for field in ('content_text', 'suggestion', 'robot_revision', 'expected_signature') if getattr(payload, field) is None)
     fingerprint = hashlib.sha256(json_dump({'robot_id': robot_id, **payload.model_dump(exclude=excluded)}).encode()).hexdigest()
     with connect() as db:
         previous = db.execute('SELECT * FROM client_service_deliveries WHERE request_id=?', (payload.request_id,)).fetchone()

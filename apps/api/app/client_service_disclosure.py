@@ -1,4 +1,4 @@
-"""Fixed customer disclosure, shared with the web editor and all export paths."""
+"""Fixed risk and institution text, combined with the workspace's adviser signature."""
 import json
 from pathlib import Path
 
@@ -8,13 +8,14 @@ FIXED_DISCLOSURE = json.loads(
 )
 
 
-def with_fixed_disclosure(content: dict) -> dict:
-    # Also upgrades saved templates/cards without touching their editable copy or revision.
-    return {**content, **FIXED_DISCLOSURE}
+def with_fixed_disclosure(content: dict, signature: dict | None = None) -> dict:
+    signature = signature or {}
+    return {**content, **FIXED_DISCLOSURE, 'adviser': signature.get('adviser', ''), 'license': signature.get('license', '')}
 
 
-def disclosure_lines() -> list[str]:
-    return [f'{label}：{FIXED_DISCLOSURE[key]}' for key, label in (
+def disclosure_lines(signature: dict | None = None) -> list[str]:
+    values = with_fixed_disclosure({}, signature)
+    return [f'{label}：{values[key] or "待填写"}' for key, label in (
         ('risk', '风险提示'), ('adviser', '投资顾问'),
         ('license', '投顾执业编码'), ('institution', '执业机构'),
     )]

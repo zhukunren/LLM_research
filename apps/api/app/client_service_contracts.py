@@ -38,8 +38,8 @@ class CardContent(StrictModel):
     focus: str = Field(default='', max_length=140)
     service: str = Field(default='个别持仓与调仓问题，请联系您的投顾。', max_length=80)
     risk: str = Field(default=FIXED_DISCLOSURE['risk'], max_length=300)
-    adviser: str = Field(default=FIXED_DISCLOSURE['adviser'], max_length=30)
-    license: str = Field(default=FIXED_DISCLOSURE['license'], max_length=30)
+    adviser: str = Field(default='', max_length=30)
+    license: str = Field(default='', max_length=30)
     institution: str = Field(default=FIXED_DISCLOSURE['institution'], max_length=80)
 
     @model_validator(mode='before')
@@ -71,10 +71,25 @@ class CardTemplate(StrictModel):
     content: CardContent = Field(default_factory=CardContent)
 
 
+SignatureField = Annotated[str, StringConstraints(strip_whitespace=True, max_length=30, pattern=r'^[^\r\n]*$')]
+
+
+class AdviserSignature(StrictModel):
+    adviser: SignatureField = ''
+    license: SignatureField = ''
+
+    @model_validator(mode='after')
+    def complete_pair(self):
+        if bool(self.adviser) != bool(self.license):
+            raise ValueError('请同时填写投资顾问姓名和执业编码。')
+        return self
+
+
 class ServiceSettings(StrictModel):
     revision: int = Field(default=0, ge=0)
     enabled: bool = False
     timezone: Literal['Asia/Shanghai'] = 'Asia/Shanghai'
+    signature: AdviserSignature = Field(default_factory=AdviserSignature)
     weekdays: list[int] = Field(default_factory=lambda: [0, 1, 2, 3, 4], min_length=1, max_length=7)
     templates: list[CardTemplate] = Field(min_length=6, max_length=6)
 

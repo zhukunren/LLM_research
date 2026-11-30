@@ -11,7 +11,7 @@ import EditableClientCard from '../components/EditableClientCard'
 import LoadingState from '../components/LoadingState'
 import { useWorkspaceSession } from '../WorkspaceSession'
 import { useSessionState } from '../useSessionState'
-import { beijingDate, cardThemes, cardArtworkPosition, cardText, conclusionLimit, contentFields, defaultCardTheme, disclosureLines, fixedDisclosure, legacyCardTheme, withFixedDisclosure, marketTime, markDraftPreview, type CardContent, type CardPreview, type ServiceCard, type ServiceSettings } from '../clientService'
+import { beijingDate, cardThemes, cardArtworkPosition, cardText, conclusionLimit, contentFields, defaultCardTheme, disclosureLines, emptySignature, fixedDisclosure, legacyCardTheme, withFixedDisclosure, marketTime, markDraftPreview, type AdviserSignature, type CardContent, type CardPreview, type ServiceCard, type ServiceSettings } from '../clientService'
 import ClientServiceLayout, { ClientServiceEditor, ClientServiceGeneration, ClientServicePreview, ClientServiceStudio, useClientServicePane } from './ClientServiceLayout'
 import ClientServiceSchedule from './ClientServiceSchedule'
 import type { ServiceView } from '../workspaceRoute'
@@ -20,7 +20,7 @@ import AnswerSources from '../components/conversation/AnswerSources'
 import type { ModelMode } from '../modelSelection'
 
 type Drafts = Record<string, CardContent>
-type CardDeliveryTarget = { card: ServiceCard; kind: 'image' | 'text'; image: string; previewKey: string }
+type CardDeliveryTarget = { card: ServiceCard; signature: AdviserSignature; kind: 'image' | 'text'; image: string; previewKey: string }
 type ReplacedConclusions = Record<string, { before: string; after: string }>
 const isReplacedConclusions = (value: unknown): value is ReplacedConclusions =>
   !!value && typeof value === 'object' && !Array.isArray(value) && Object.values(value).every(item =>
@@ -48,6 +48,8 @@ export default function ClientServicePage({ view, onViewChange, researchDraft }:
   const { active } = useWorkspaceSession()
   const [config, setConfig] = useState<ServiceSettings | null>(null)
   const [schedule, setSchedule] = useState<ServiceSettings | null>(null)
+  const latestConfig = useRef(config)
+  latestConfig.current = config
   const [localView, setLocalView] = useState<ServiceView>('cards')
   const serviceView = view ?? localView
   const cardsActive = active && serviceView === 'cards'
@@ -91,7 +93,8 @@ export default function ClientServicePage({ view, onViewChange, researchDraft }:
   const baselineTheme = baselineContent?.theme ?? (card ? legacyCardTheme : defaultCardTheme)
   const rawContent = drafts[key] ?? baselineContent
   const theme = rawContent?.theme ?? baselineTheme
-  const content = rawContent ? { ...withFixedDisclosure(rawContent), theme, market_overrides: rawContent.market_overrides || {} } : undefined
+  const signature = config ? config.signature ?? emptySignature : card?.content ?? emptySignature
+  const content = rawContent ? { ...withFixedDisclosure(rawContent, signature), theme, market_overrides: rawContent.market_overrides || {} } : undefined
   const themeLabel = cardThemes.find(item => item.id === theme)!.name
   const canonicalContent = (value: CardContent | undefined) => value && { theme: value.theme ?? baselineTheme, ...Object.fromEntries(contentFields.map(field => [field.key, value[field.key]])), market_overrides: Object.fromEntries(Object.entries(value.market_overrides || {}).sort()) }
   const contentEqual = (a: CardContent | undefined, b: CardContent | undefined) => same(canonicalContent(a), canonicalContent(b))
@@ -105,15 +108,17 @@ export default function ClientServicePage({ view, onViewChange, researchDraft }:
   const filled = content ? (['conclusion', 'action', 'focus'] as const).filter(field => content[field].trim()).length : 0
   const draftReason = !card?.market || card.state !== 'ready' ? '市场状态尚未采集'
     : card.market.quality !== 'verified' ? '部分市场来源待核实'
-      : filled !== 3 ? '核心内容待补齐' : dirty ? '本次修改尚未保存' : ''
+      : !signature.adviser || !signature.license ? '请在「生成计划与模板」补齐投顾落款'
+        : filled !== 3 ? '核心内容待补齐' : dirty ? '本次修改尚未保存' : ''
   const exportAsDraft = !!draftReason
   const downloadLabel = exportAsDraft ? '下载草稿' : '下载成品'
   const previewBody = effectiveTemplate && content && valid && loaded ? JSON.stringify({ template: effectiveTemplate, date, content, card_id: card?.id || null }) : ''
   const previewKey = JSON.stringify([previewBody, card?.market || null, exportAsDraft])
   const currentPreview = preview?.key === previewKey ? preview : null
+  const appliedSignature = currentPreview?.signature ?? signature
   const visiblePreview = preview?.owner === key ? preview : currentPreview
   const readyToSend: CardDeliveryTarget | null = card && !exportAsDraft && loaded && currentPreview && !previewError && !busy
-    ? { card, kind: previewMode, image: currentPreview.image, previewKey } : null
+    ? { card, signature: { adviser: appliedSignature.adviser, license: appliedSignature.license }, kind: previewMode, image: currentPreview.image, previewKey } : null
   const replacement = replacedConclusions[key]
   const researchPassages = researchSource?.passages ?? (researchSource && researchSource.excerpt.length > conclusionLimit ? serviceResearchPassages(researchSource.excerpt) : [])
   const dayCards = cards.filter(item => item.service_date === date)
@@ -125,16 +130,20 @@ export default function ClientServicePage({ view, onViewChange, researchDraft }:
     const value = focusedCopy[key]
     return value && value !== content?.[key] ? [{ key, label: instant && key === 'action' ? '盘面主线' : label, value }] : []
   }) : []
-  const text = effectiveTemplate && content ? (exportAsDraft ? '【草稿 · 待核对】\n' : '') + cardText(effectiveTemplate, content, card, date) : ''
+  const text = effectiveTemplate && content ? (exportAsDraft ? '【草稿 · 待核对】\n' : '') + cardText(effectiveTemplate, withFixedDisclosure(content, appliedSignature), card, date) : ''
 
   useEffect(() => {
-    if (!needsSettings) return
+    if (!active || !needsSettings) return
     const controller = new AbortController()
     api<ServiceSettings>('/client-service/settings', { signal: controller.signal }).then(value => {
-      if (!controller.signal.aborted) { setConfig(value); setSchedule(current => current || value); setSettingsError('') }
+      const previous = latestConfig.current
+      if (controller.signal.aborted || (previous && previous.revision > value.revision)) return
+      setConfig(value)
+      setSchedule(current => current && !same(current, previous) ? current : value)
+      setSettingsError('')
     }).catch(reason => { if (!controller.signal.aborted) setSettingsError(reason.message) })
     return () => controller.abort()
-  }, [retry, needsSettings])
+  }, [active, retry, needsSettings])
 
   useEffect(() => {
     if (!cardsActive) return
@@ -270,7 +279,7 @@ export default function ClientServicePage({ view, onViewChange, researchDraft }:
     try {
       const next = editedTemplate
         ? { ...config, templates: config.templates.map(item => item.id === slot ? { ...item, content: { ...editedTemplate, market_overrides: {} } } : item) }
-        : { ...schedule, revision: config.revision, templates: schedule.templates.map(item => ({ ...item, content: { ...withFixedDisclosure(item.content), market_overrides: {} } })) }
+        : { ...schedule, templates: schedule.templates.map(item => ({ ...item, content: { ...item.content, market_overrides: {} } })) }
       const saved = await api<ServiceSettings>('/client-service/settings', { method: 'PUT', body: JSON.stringify(next) })
       setConfig(saved)
       setSchedule(current => kind === 'schedule' ? saved : current && { ...current, revision: saved.revision, templates: current.templates.map(item => ({ ...item, content: same(item.content, config.templates.find(value => value.id === item.id)?.content) ? saved.templates.find(value => value.id === item.id)!.content : item.content })) })
@@ -519,7 +528,7 @@ export default function ClientServicePage({ view, onViewChange, researchDraft }:
             {replacement && content.conclusion === replacement.after && <button type="button" className="text-button workspace-button client-replacement-undo" onClick={undoResearchExcerpt}><RotateCcw size={13} />撤销替换今日判断</button>}
             {field('action')}{field('focus')}
           </div>
-          <details className="client-brand-details"><summary>服务落款与风险提示<span>R4 · 固定展示</span></summary><div className="client-content-fields">{field('service')}</div><section className="client-fixed-disclosure" aria-label="固定风险提示与投顾信息"><header><strong>风险提示</strong><span>R4</span></header><p>{fixedDisclosure.risk}</p><div>{disclosureLines.slice(1).map(line => <p key={line}>{line}</p>)}</div><small>所有时点、套图和导出文案均固定附带以上信息。</small></section></details>
+          <details className="client-brand-details"><summary>服务落款与风险提示<span>R4 · 固定展示</span></summary><div className="client-content-fields">{field('service')}</div><section className="client-fixed-disclosure" aria-label="固定风险提示与投顾信息"><header><strong>风险提示</strong><span>R4</span></header><p>{fixedDisclosure.risk}</p><div>{disclosureLines(appliedSignature).slice(1).map(line => <p key={line}>{line}</p>)}</div><small>投顾姓名和执业编码在「生成计划与模板」中设置。</small></section></details>
           </> : templateStatus}
         </ClientServiceEditor>
         {ready && <ClientServicePreview label="卡片预览" title={exportAsDraft ? '草稿预览' : '成品预览'}
@@ -570,7 +579,7 @@ export default function ClientServicePage({ view, onViewChange, researchDraft }:
         : previewError ? <div role="alert" className="client-fullscreen-error"><p>{previewError}</p><button className="workspace-button" onClick={() => setPreviewRetry(value => value + 1)}>重试预览</button></div> : <LoadingState label="正在同步卡片图片…" />}
     </ClientCardFullscreen>}
     {sendTarget && <ClientCardSendDialog
-      card={sendTarget.card}
+      card={sendTarget.card} expectedSignature={sendTarget.signature}
       kind={sendTarget.kind}
       preview={sendTarget.image}
       canSend={!!readyToSend && readyToSend.card.id === sendTarget.card.id && readyToSend.card.revision === sendTarget.card.revision && readyToSend.previewKey === sendTarget.previewKey}

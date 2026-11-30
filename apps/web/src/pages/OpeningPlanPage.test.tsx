@@ -9,6 +9,7 @@ import OpeningPlanPage from './OpeningPlanPage'
 vi.mock('../api', async original => ({ ...await original<typeof import('../api')>(), api: vi.fn() }))
 
 const endpoint = '/client-service/opening-plans'
+const signature = { adviser: '开盘顾问', license: 'PLAN009' }
 const planDate = '2026-11-20'
 const fixture = {
   plan_date: planDate, cutoff: '2026-11-20T09:15:00+08:00', state: 'succeeded',
@@ -23,6 +24,7 @@ const png = 'data:image/png;base64,cGxhbg=='
 function mockApi(collect: (path: string, init?: RequestInit) => Promise<unknown> = async () => { throw new Error('Unexpected collection request') },
   upcoming = () => planDate) {
   vi.mocked(api).mockImplementation(async (path, init) => {
+    if (path === '/client-service/settings') return { signature }
     if (path === endpoint + '/default-date') return { plan_date: upcoming() }
     if (path.startsWith(endpoint + '/preview')) return { image: png, width: 1080, height: 1660, regions: [] }
     if (path.startsWith(endpoint + '/editor/')) return defaultEditor
@@ -45,7 +47,7 @@ beforeEach(() => {
   }
 })
 
-it('copies an editable dated template with fixed adviser details, selected sections and no URLs', async () => {
+it('copies an editable dated template with the configured adviser signature, selected sections and no URLs', async () => {
   const user = userEvent.setup()
   const clipboard = vi.spyOn(navigator.clipboard, 'writeText')
   render(<OpeningPlanPage />)
@@ -57,7 +59,7 @@ it('copies an editable dated template with fixed adviser details, selected secti
   fill('今日风控', '盘中先观察。')
   await user.click(screen.getByRole('button', { name: '复制文案' }))
   const text = clipboard.mock.lastCall?.[0] || ''
-  expect(text).toContain('2026年11月20日（星期五）开盘计划\n投资顾问：' + fixedDisclosure.adviser)
+  expect(text).toContain('2026年11月20日（星期五）开盘计划\n投资顾问：' + signature.adviser + '　执业编码：' + signature.license)
   expect(text).toContain('【今日核心判断】依据行情公告观察量能。')
   expect(text).toContain('【今日方向一】防御观察\n参与条件由投顾核对。')
   expect(text).toContain('【今日风控】盘中先观察。')

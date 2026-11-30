@@ -137,7 +137,7 @@ class CardLayout:
     """Shared masthead, typography, and disclosure for the client-service cards."""
 
     def __init__(self, theme: str, body_end: int, regions: list | None, *,
-                 risk: str = FIXED_DISCLOSURE['risk'], min_height: int = 0, market_card: bool = False):
+                 signature: dict | None = None, risk: str = FIXED_DISCLOSURE['risk'], min_height: int = 0, market_card: bool = False):
         self.palette = THEMES[theme]
         self.ink, self.muted, self.accent, self.paper = (self.palette[key] for key in ('ink', 'muted', 'accent', 'paper'))
         self.regions = regions
@@ -147,7 +147,7 @@ class CardLayout:
         self.risk_line_height = 44 if market_card else 42
         self.identity_line_height = 42 if market_card else 39
         self.risk = _lines(risk, self.risk_font, 936)
-        self.identity = [line for text in disclosure_lines()[1:] for line in _lines(text, self.identity_font, 936)]
+        self.identity = [line for text in disclosure_lines(signature)[1:] for line in _lines(text, self.identity_font, 936)]
         self.disclosure_height = (
             76 + len(self.risk) * self.risk_line_height + 38 + len(self.identity) * self.identity_line_height + 24
         )
@@ -308,7 +308,7 @@ def render_card(card: dict, *, regions: list | None = None, draft: bool = False)
     focus_height = 115 + len(focus) * body_step
     body_end = BODY_TOP + conclusion_height + market_height + action_height + focus_height
     body_end += 87 + (len(limits) + len(service)) * footer_step + len(sources) * source_step
-    layout = CardLayout(theme, body_end, regions, min_height=1660, market_card=True)
+    layout = CardLayout(theme, body_end, regions, signature=content, min_height=1660, market_card=True)
     draw, region, lines_at, section_label = layout.draw, layout.region, layout.lines_at, layout.section_label
     edition = artwork_index(template['id']) + 1
     cutoff_time = market.get('cutoff')

@@ -165,6 +165,10 @@
 .client-plan-note { display: flex; gap: 8px; align-items: start; padding: 10px 12px; margin: 8px 0 16px; border-radius: var(--ui-radius-sm); background: var(--ui-surface-subtle); font-size: var(--ui-meta-size); color: var(--ui-text-muted); line-height: var(--ui-meta-leading); }
 .client-plan-note svg { flex-shrink: 0; }
 .client-schedule fieldset { padding: 0; border: 0; margin: 0; min-width: 0; }
+.client-schedule .client-signature-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 8px 12px; }
+.client-signature-fields label { display: grid; gap: 4px; min-width: 0; font-size: var(--ui-label-size); }
+.client-signature-fields .workspace-field { width: 100%; min-width: 0; }
+.client-signature-fields p { grid-column: 1 / -1; }
 .client-schedule legend { padding: 0; margin-bottom: 8px; font-size: var(--ui-label-size); font-weight: 600; }
 .client-weekdays { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 60px), 1fr)); gap: 6px; }
 .client-weekdays label { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--ui-tool-control); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); padding-inline: 4px; font-size: var(--ui-label-size); cursor: pointer; }

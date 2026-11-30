@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { api } from '../api'
-import { beijingDate, cardText, disclosureLines, fixedDisclosure, type CardContent, type ServiceCard, type ServiceSettings } from '../clientService'
+import { beijingDate, cardText, disclosureLines, fixedDisclosure, withFixedDisclosure, type CardContent, type ServiceCard, type ServiceSettings } from '../clientService'
 import ClientServicePage from './ClientServicePage'
 import ResearchSidebar from '../components/ResearchSidebar'
 import type { ServiceResearchDraft } from '../clientServiceResearchDraft'
@@ -11,8 +11,9 @@ import type { ServiceView } from '../workspaceRoute'
 
 vi.mock('../api', () => ({ api: vi.fn() }))
 const content: CardContent = { brand: '锦绣成长', headline: '', conclusion: '', action: '', focus: '', service: '联系投顾', risk: '市场有风险', adviser: '测试投顾', license: 'TEST123' }
+const signature = { adviser: '示例顾问甲', license: 'DEMO001' }
 const slots = [['preopen', '盘前简报', '08:45'], ['opening', '开盘观察', '09:45'], ['checkpoint', '关键时点', '10:30'], ['midday', '午间观察', '11:35'], ['late', '尾盘观察', '14:30'], ['close', '收盘总结', '15:30']]
-const config: ServiceSettings = { revision: 0, enabled: false, timezone: 'Asia/Shanghai', weekdays: [0, 1, 2, 3, 4], templates: slots.map(([id, title, time]) => ({ id, title, time, enabled: true, content: { ...content, theme: 'soochow' } })) }
+const config: ServiceSettings = { signature, revision: 0, enabled: false, timezone: 'Asia/Shanghai', weekdays: [0, 1, 2, 3, 4], templates: slots.map(([id, title, time]) => ({ id, title, time, enabled: true, content: { ...content, theme: 'soochow' } })) }
 const initialCard: ServiceCard = {
   id: '00000000-0000-4000-8000-000000000001', service_date: beijingDate(), slot_id: 'checkpoint', cutoff: beijingDate() + 'T10:30:00+08:00', revision: 0,
   state: 'ready', message: '已采集', template: config.templates[2], content, updated_at: '',
@@ -81,6 +82,30 @@ async function chooseServiceSlot(user: ReturnType<typeof userEvent.setup>, name:
   const drawer = await openServiceSlots(user)
   await user.click(within(drawer.getByRole('navigation', { name: '服务时点' })).getByRole('button', { name }))
 }
+
+it('saves the adviser as one workspace signature and uses it on returning to the cards', async () => {
+  const user = userEvent.setup()
+  setup({ view: 'templates' })
+  const name = await screen.findByRole('textbox', { name: '投资顾问姓名' })
+  const code = screen.getByRole('textbox', { name: '投顾执业编码' })
+  const save = screen.getByRole('button', { name: '保存生成计划' })
+  expect(name).toHaveValue(signature.adviser)
+  await user.clear(name)
+  expect(save).toBeDisabled()
+  await user.type(name, '另一位顾问')
+  await user.clear(code)
+  expect(save).toBeDisabled()
+  await user.type(code, '00123ABC')
+  await user.click(save)
+  await screen.findByText('自动生成计划已保存')
+  const update = vi.mocked(api).mock.calls.find(([path, init]) => path === '/client-service/settings' && init?.method === 'PUT')!
+  expect(JSON.parse(String(update[1]?.body)).signature).toEqual({ adviser: '另一位顾问', license: '00123ABC' })
+  await user.click(screen.getByRole('button', { name: '时点卡片' }))
+  await user.click(await screen.findByText('服务落款与风险提示', { selector: 'summary' }))
+  const block = screen.getByRole('region', { name: '固定风险提示与投顾信息' })
+  expect(block).toHaveTextContent('投资顾问：另一位顾问')
+  expect(block).toHaveTextContent('投顾执业编码：00123ABC')
+})
 
 it('edits service templates through the direct entry and preserves existing cards', async () => {
   const user = userEvent.setup(); setup({ view: 'templates' })
@@ -239,7 +264,7 @@ it('replaces legacy disclosure in previews and exports while keeping the fixed b
   await user.click(await screen.findByText('服务落款与风险提示', { selector: 'summary', exact: false }))
   const block = screen.getByRole('region', { name: '固定风险提示与投顾信息' })
   expect(block).toHaveTextContent(fixedDisclosure.risk)
-  for (const line of disclosureLines.slice(1)) expect(block).toHaveTextContent(line)
+  for (const line of disclosureLines(signature).slice(1)) expect(block).toHaveTextContent(line)
   expect(within(block).queryByRole('textbox')).not.toBeInTheDocument()
   await waitFor(() => expect(screen.getByRole('button', { name: '下载草稿' })).toBeEnabled())
   const previews = vi.mocked(api).mock.calls.filter(([path]) => path.startsWith('/client-service/preview'))
@@ -247,9 +272,9 @@ it('replaces legacy disclosure in previews and exports while keeping the fixed b
   expect(screen.getByRole('button', { name: '保存本次卡片' })).toBeDisabled()
   await user.click(screen.getByRole('button', { name: '文案' }))
   const text = screen.getByLabelText('文案预览').textContent!
-  expect(text.endsWith(disclosureLines.join('\n'))).toBe(true)
+  expect(text.endsWith(disclosureLines(signature).join('\n'))).toBe(true)
   expect(text).not.toContain('测试投顾')
-  expect(text).toBe('【草稿 · 待核对】\n' + cardText(config.templates[2], content, initialCard, beijingDate()))
+  expect(text).toBe('【草稿 · 待核对】\n' + cardText(config.templates[2], withFixedDisclosure(content, signature), initialCard, beijingDate()))
 })
 
 it('syncs edited copy into the image preview and saves it without changing the collected market', async () => {
@@ -359,7 +384,7 @@ it('shows and copies forwardable card text without URLs and rejects an empty ser
   await user.click(screen.getByRole('button', { name: '复制草稿文案' }))
   expect(clipboard.mock.lastCall?.[0]).toContain('即时编辑的判断，成交说明。')
   expect(clipboard.mock.lastCall?.[0]).not.toContain('https://')
-  expect(clipboard.mock.lastCall?.[0]?.endsWith(disclosureLines.join('\n'))).toBe(true)
+  expect(clipboard.mock.lastCall?.[0]?.endsWith(disclosureLines(signature).join('\n'))).toBe(true)
   await user.click(screen.getByText('市场来源与时点', { selector: 'summary' }))
   expect(screen.getByRole('link', { name: '交易所原文' })).toHaveAttribute('href', initialCard.market!.sources[0].url)
   await user.clear(screen.getByRole('textbox', { name: '服务名称' }))

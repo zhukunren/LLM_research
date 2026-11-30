@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Bot, Check, Edit3, History, LoaderCircle, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { api } from '../api'
-import type { ServiceCard } from '../clientService'
-import { marketTime } from '../clientService'
+import { marketTime, type AdviserSignature, type ServiceCard } from '../clientService'
 import { useRemoteResource } from '../useRemoteResource'
 import { isText, useSessionState } from '../useSessionState'
 import { ClientBroadcastPanel, ClientComplianceReview, ClientRobotRiskMonitor } from './ClientRobotOperations'
@@ -207,8 +206,8 @@ function ClientRobotWorkflows({ robot, onBusy }: { robot: Robot; onBusy: (busy: 
   </>
 }
 
-export function ClientCardSendDialog({ card, kind, preview, canSend, onClose, onManage }: {
-  card: ServiceCard; kind: 'text' | 'image'; preview: string; canSend: boolean; onClose: () => void; onManage: () => void
+export function ClientCardSendDialog({ card, kind, preview, expectedSignature, canSend, onClose, onManage }: {
+  card: ServiceCard; kind: 'text' | 'image'; preview: string; expectedSignature?: AdviserSignature; canSend: boolean; onClose: () => void; onManage: () => void
 }) {
   const groups = useRemoteResource<{ items: Robot[] }>('/client-service/robots')
   const [groupId, setGroupId] = useState('')
@@ -242,7 +241,7 @@ export function ClientCardSendDialog({ card, kind, preview, canSend, onClose, on
     try {
       const delivery = await api<Delivery>(`/client-service/robots/${encodeURIComponent(selected.id)}/send`, {
         method: 'POST',
-        body: JSON.stringify({ request_id: requestId, kind, card_id: card.id, revision: card.revision }),
+        body: JSON.stringify({ request_id: requestId, kind, card_id: card.id, revision: card.revision, expected_signature: expectedSignature }),
       })
       setResult(delivery)
       if (delivery.state !== 'sending') setRequests(current => {

@@ -50,7 +50,7 @@ class RebalanceCard(StrictModel):
         fields = self.public_fields()
         return all(fields[key] for key in ("product", "code", "name", "direction", "before", "after", "price"))
 
-    def text(self) -> str:
+    def text(self, signature: dict | None = None) -> str:
         value = self.public_fields()
         header = "\n".join([
             f"投顾产品：{value['product']}", f"股票名称：{value['name']} {value['code']}".rstrip(),
@@ -60,7 +60,7 @@ class RebalanceCard(StrictModel):
         return "\n\n".join([
             header,
             *(f"{label}：{value[key]}" for label, key in (("调仓理由", "reason"), ("调仓依据", "basis")) if value[key]),
-            "\n".join(disclosure_lines()),
+            "\n".join(disclosure_lines(signature)),
         ])
 
 
@@ -77,7 +77,7 @@ def _rebalance_masthead(theme: CardTheme) -> Image.Image | None:
         return ImageOps.fit(original.convert("RGB"), (WIDTH, MASTHEAD_HEIGHT), method=Image.Resampling.LANCZOS)
 
 
-def render_rebalance_card(card: RebalanceCard, *, regions: list | None = None) -> bytes:
+def render_rebalance_card(card: RebalanceCard, *, signature: dict | None = None, regions: list | None = None) -> bytes:
     """Use the shared card layout with a stock-quote row and a position-change band."""
     values = card.public_fields()
     maximum = {key: field.metadata[0].max_length for key, field in type(card).model_fields.items() if key != "theme"}
@@ -96,7 +96,7 @@ def render_rebalance_card(card: RebalanceCard, *, regions: list | None = None) -
     reason_height = 114 + len(reason) * 44 if reason else 0
     basis_height = 114 + len(basis) * 44 if basis else 0
     body_end = BODY_TOP + quote_height + reason_height + position_height + basis_height + 40
-    layout = CardLayout(card.theme, body_end, regions)
+    layout = CardLayout(card.theme, body_end, regions, signature=signature)
     brand_height = layout.masthead(_rebalance_masthead(card.theme), brand=values["product"] or "填写投顾产品",
                                    title="调仓建议", edition="R E B A L A N C E")
     layout.region("product", "投顾产品", 86, 44, 630, brand_height, maximum["product"], card.product, "#f1f4ef")

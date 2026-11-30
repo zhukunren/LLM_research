@@ -10,6 +10,7 @@ from . import client_service as service
 from . import celebration, opening_plans, rebalance_suggestions, stock_diagnosis
 from .celebration_card import render_poster
 from .client_service_contracts import GenerateCard, InstantBrief, PreviewCard, SaveCard, ServiceSettings
+from .client_service_disclosure import with_fixed_disclosure
 from .client_service_images import render_card, display_market
 from .opening_plan_card import OpeningPlanPreview, PlanDate, render_opening_plan
 from .rebalance_card import RebalanceCard, render_rebalance_card
@@ -74,13 +75,15 @@ def preview(payload: PreviewCard, draft: bool = False):
     card = service.detail(payload.card_id) if payload.card_id else None
     if card and (card['service_date'] != payload.date.isoformat() or card['slot_id'] != payload.template.id):
         service.error(422, '预览日期或时点与市场数据不一致。')
+    signature = card['content'] if card else service.settings()['signature']
     value = {'template': payload.template.model_dump(mode='json'), 'service_date': payload.date.isoformat(),
-             'content': payload.content.model_dump(mode='json'), 'market': card['market'] if card else None}
+             'content': with_fixed_disclosure(payload.content.model_dump(mode='json'), signature), 'market': card['market'] if card else None}
     regions = []
     data = render_card(value, regions=regions, draft=draft)
     from .client_service_quality import layout_checks
     checks = layout_checks(display_market(value))
-    result = {**_image_preview(data, regions), 'checks': checks, 'draft': draft}
+    result = {**_image_preview(data, regions), 'checks': checks, 'draft': draft,
+              'signature': {key: value['content'][key] for key in ('adviser', 'license')}}
     if draft and card and card['state'] == 'ready' and value['content'] == card['content']:
         # Visual reviews identify the saved card without the draft export mark.
         result['saved_image_hash'] = hashlib.sha256(render_card(card)).hexdigest()
@@ -120,7 +123,9 @@ def rebalance_reference_price(code: str):
 @router.post('/rebalance-suggestions/preview')
 def rebalance_card_preview(payload: RebalanceCard):
     regions = []
-    return _image_preview(render_rebalance_card(payload, regions=regions), regions)
+    signature = service.settings()['signature']
+    data = render_rebalance_card(payload, regions=regions, signature=signature)
+    return {**_image_preview(data, regions), 'signature': signature}
 
 
 @router.get('/rebalance-suggestions/{request_id}')
@@ -161,8 +166,9 @@ def save_opening_template(payload: opening_plans.SaveOpeningTemplate):
 @router.post('/opening-plans/preview')
 def opening_plan_preview(payload: OpeningPlanPreview, draft: bool = False):
     regions = []
-    data = render_opening_plan(payload, regions=regions, draft=draft)
-    return {**_image_preview(data, regions), 'draft': draft}
+    signature = service.settings()['signature']
+    data = render_opening_plan(payload, regions=regions, draft=draft, signature=signature)
+    return {**_image_preview(data, regions), 'draft': draft, 'signature': signature}
 
 
 @router.get('/opening-plans/{request_id}')

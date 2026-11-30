@@ -1,12 +1,16 @@
 import disclosure from '../../api/app/assets/client-service/disclosure.json'
 
 export const fixedDisclosure = disclosure
-export const disclosureLines = [
-  `风险提示：${disclosure.risk}`, `投资顾问：${disclosure.adviser}`,
-  `投顾执业编码：${disclosure.license}`, `执业机构：${disclosure.institution}`,
-]
-export function withFixedDisclosure(content: CardContent): CardContent {
-  return { ...content, ...fixedDisclosure }
+export type AdviserSignature = { adviser: string; license: string }
+export const emptySignature: AdviserSignature = { adviser: '', license: '' }
+export function disclosureLines(signature: AdviserSignature) {
+  return [
+    `风险提示：${fixedDisclosure.risk}`, `投资顾问：${signature.adviser || '待填写'}`,
+    `投顾执业编码：${signature.license || '待填写'}`, `执业机构：${fixedDisclosure.institution}`,
+  ]
+}
+export function withFixedDisclosure(content: CardContent, signature: AdviserSignature): CardContent {
+  return { ...content, ...fixedDisclosure, adviser: signature.adviser, license: signature.license }
 }
 
 // Keep the persisted jade key for cards and drafts; its collection is now Ice Blue Technology.
@@ -39,7 +43,7 @@ export type CardContent = {
   service: string; risk: string; adviser: string; license: string; institution?: string
 }
 export type ServiceTemplate = { id: string; title: string; time: string; enabled: boolean; content: CardContent }
-export type ServiceSettings = { revision: number; enabled: boolean; timezone: 'Asia/Shanghai'; weekdays: number[]; templates: ServiceTemplate[] }
+export type ServiceSettings = { revision: number; enabled: boolean; timezone: 'Asia/Shanghai'; signature?: AdviserSignature; weekdays: number[]; templates: ServiceTemplate[] }
 export type MarketSnapshot = {
   summary: string; cutoff: string; quality: 'verified' | 'partial'
   commentary?: Partial<Pick<CardContent, 'headline' | 'conclusion' | 'action' | 'focus'>>
@@ -59,7 +63,7 @@ export type ServiceCard = {
 export const generationFocusLimit = 200
 export const isGenerationFocus = (value: unknown): value is string => typeof value === 'string' && value.length <= generationFocusLimit
 export const conclusionLimit = 160
-export const contentFields: { key: Exclude<keyof CardContent, 'theme' | 'market_overrides' | keyof typeof fixedDisclosure>; label: string; max: number; rows?: number }[] = [
+export const contentFields: { key: Exclude<keyof CardContent, 'theme' | 'market_overrides' | keyof AdviserSignature | keyof typeof fixedDisclosure>; label: string; max: number; rows?: number }[] = [
   { key: 'brand', label: '服务名称', max: 20 }, { key: 'headline', label: '卡片标题', max: 20 },
   { key: 'conclusion', label: '今日判断', max: conclusionLimit, rows: 3 }, { key: 'action', label: '行动安排', max: 180, rows: 3 },
   { key: 'focus', label: '观察重点', max: 140, rows: 3 }, { key: 'service', label: '服务说明', max: 80, rows: 2 },
@@ -108,12 +112,12 @@ export function cardText(template: ServiceTemplate, content: CardContent, card: 
     ...notes,
     ...(Object.keys(content.market_overrides || {}).length ? ['展示说明：市场展示文字含手工编辑，原始采集记录可在工作台来源中核对。'] : []),
     ...forwardingSourceTitles(card?.market?.sources || []).map(title => `来源：${title}`),
-    ...disclosureLines,
+    ...disclosureLines(content),
   ].filter(Boolean).join('\n')
 }
 
 export type CardTextRegion = { key: string; label: string; x: number; y: number; width: number; height: number; max: number; value: string; color: string }
-export type CardPreview = { image: string; width: number; height: number; draft?: boolean; regions?: CardTextRegion[]; image_hash?: string; saved_image_hash?: string; checks?: {state:string;issues:{area:string;message:string;severity:string}[]} }
+export type CardPreview = { image: string; width: number; height: number; signature?: AdviserSignature; draft?: boolean; regions?: CardTextRegion[]; image_hash?: string; saved_image_hash?: string; checks?: {state:string;issues:{area:string;message:string;severity:string}[]} }
 
 /** The older preview endpoint ignores the draft query parameter. */
 export async function markDraftPreview(preview: CardPreview): Promise<CardPreview> {
