@@ -1708,11 +1708,25 @@ export default function ConversationWorkspace({
         onKeyDown={onComposerKeyDown}
         placeholder={isResearch ? assistantId === 'general' && scope === 'screening' && !messageCount ? '输入问题，或描述选股条件…' : '输入公司、行业或研究问题…' : '描述选股条件，或追问已有结果…'}
       />
-      {showDraftActions && <div className="conversation-handoff-actions" role="group" aria-label="当前问题操作">
-        <button type="button" className="text-button workspace-button" disabled={navigationDisabled} onClick={pickReport}>选研报</button>
-        {isResearch && onStartScreening && <button type="button" className="text-button workspace-button" disabled={navigationDisabled} onClick={() => onStartScreening(captureQuestion())}>带入选股</button>}
-      </div>}
-      {!isResearch && !task && <details className="screening-scope-editor"><summary><span>{scopeOverrides.pool || scopeOverrides.date ? '选定范围与日期' : '默认范围与日期'}</span><strong>{scopePool === 'all' ? '全部A股' : watchlists.find(item => item.id === scopePool)?.name || '指定股票池'} · {scopeDate || '待指定'}</strong><span>修改</span></summary><div className="screening-default-scope scope-picker"><label className="workspace-field-label">{scopeOverrides.pool ? '选定范围' : '默认范围'}<select aria-label="默认股票范围" disabled={busy || !conversationReady || loadingConversation || loadingSessions} value={scopePool} onChange={event => { setScopePool(event.target.value); setScopeOverrides(current => ({ ...current, pool: true })) }} className="workspace-field workspace-select"><option value="all">全部A股</option>{watchlists.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label className="workspace-field-label">{scopeOverrides.date ? '选定截止日' : '默认截止日'}<input aria-label="默认行情日期" disabled={busy || !conversationReady || loadingConversation || loadingSessions} type="date" max={data?.last_date} value={scopeDate} onChange={event => { setScopeDate(event.target.value); setScopeOverrides(current => ({ ...current, date: true })) }} className="workspace-field" /></label></div></details>}
+      <div className="conversation-draft-context">
+        {showDraftActions && <div className="conversation-handoff-actions" role="group" aria-label="当前问题操作">
+          <button type="button" className="text-button workspace-button" disabled={navigationDisabled} onClick={pickReport}>选研报</button>
+          {isResearch && onStartScreening && <button type="button" className="text-button workspace-button" disabled={navigationDisabled} onClick={() => onStartScreening(captureQuestion())}>带入选股</button>}
+        </div>}
+        {!isResearch && !task && <details className="screening-scope-editor">
+          <summary><span>{scopeOverrides.pool || scopeOverrides.date ? '选定范围与日期' : '默认范围与日期'}</span><strong>{scopePool === 'all' ? '全部A股' : watchlists.find(item => item.id === scopePool)?.name || '指定股票池'} · {scopeDate || '待指定'}</strong><span>修改</span></summary>
+          <div className="screening-default-scope scope-picker">
+            <label className="workspace-field-label">{scopeOverrides.pool ? '选定范围' : '默认范围'}
+              <select aria-label="默认股票范围" disabled={busy || !conversationReady || loadingConversation || loadingSessions} value={scopePool} onChange={event => { setScopePool(event.target.value); setScopeOverrides(current => ({ ...current, pool: true })) }} className="workspace-field workspace-select">
+                <option value="all">全部A股</option>{watchlists.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </label>
+            <label className="workspace-field-label">{scopeOverrides.date ? '选定截止日' : '默认截止日'}
+              <input aria-label="默认行情日期" disabled={busy || !conversationReady || loadingConversation || loadingSessions} type="date" max={data?.last_date} value={scopeDate} onChange={event => { setScopeDate(event.target.value); setScopeOverrides(current => ({ ...current, date: true })) }} className="workspace-field" />
+            </label>
+          </div>
+        </details>}
+      </div>
       {screeningHint && <p className="screening-capability-warning workspace-feedback-inline" role="status">{screeningHint}{onOpenDataServices && <button type="button" className="text-button workspace-button" onClick={onOpenDataServices}>查看数据与服务</button>}</p>}
       <div className="conversation-composer-footer">
         <div className="conversation-composer-tools">

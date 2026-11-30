@@ -1,5 +1,4 @@
 const desktopFrameParameter = 'llmr_desktop_frame'
-const desktopWidth = 1280
 
 export function getKairosDesktopFrameUrl(href: string, userAgent: string): string | null {
   // Kairos reports its Chinese app name, which some environments replace with question marks.
@@ -8,10 +7,4 @@ export function getKairosDesktopFrameUrl(href: string, userAgent: string): strin
   if (url.searchParams.get(desktopFrameParameter) === '1') return null
   url.searchParams.set(desktopFrameParameter, '1')
   return url.toString()
-}
-
-export function fitKairosDesktopFrame(availableWidth: number, availableHeight: number) {
-  const width = Math.max(availableWidth, desktopWidth)
-  const scale = availableWidth / width
-  return { width, height: Math.ceil(availableHeight / scale), scale }
 }

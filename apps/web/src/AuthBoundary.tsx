@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, setCsrfToken } from './api'
 import { clearIdentityStorage, setStorageIdentity } from './authStorage'
+import { workspaceName } from './workspaceBrand'
 
 type Me = { user_id: string; tenant_id: string; role: string; csrf_token: string }
 const AccountContext = createContext<{ label: string; message: string; logout: () => Promise<void> } | null>(null)
@@ -71,7 +72,7 @@ export default function AuthBoundary({ children }: { children: ReactNode }) {
   if (!user) return <main className="workspace-sign-in">
     <section className="workspace-sign-in-panel" aria-labelledby="workspace-sign-in-title">
       <img src="/brand/soochow-blue.png" alt="东吴证券" width={134} />
-      <h1 id="workspace-sign-in-title">投研工作台</h1>
+      <h1 id="workspace-sign-in-title">{workspaceName}</h1>
       <p role="status">{message}</p>
       <a className="primary-button workspace-button" href="/auth/login">登录</a>
     </section>

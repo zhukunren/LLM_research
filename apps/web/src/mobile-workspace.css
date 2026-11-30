@@ -1,5 +1,6 @@
 .mobile-research-date, .mobile-research-task-heading { display: none; }
 .mobile-list-checkbox { display: inline-grid; place-items: center; vertical-align: middle; }
+.conversation-draft-context { display: contents; }
 
 @media (max-width: 760px) {
   .workspace-authenticated { height: var(--ui-viewport-height); }
@@ -66,6 +67,8 @@
     background: var(--ui-surface-subtle);
   }
   .mobile-brand-mark img { width: 23px; height: 23px; object-fit: contain; }
+  .mobile-workspace-heading { display: grid; min-width: 0; line-height: 1.25; }
+  #mobile-workspace-brand { overflow: hidden; color: var(--ui-text-muted); font-size: 12px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
   #mobile-workspace-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mobile-workspace-title > svg { flex: none; color: var(--ui-text-muted); }
   .mobile-app-shell .workspace-tab-header .research-header-actions { grid-area: global; gap: 3px; }
@@ -368,16 +371,20 @@
     padding: 16px 0 24px;
     background: var(--ui-canvas);
   }
+  .mobile-app-shell.chat-page .research-studio :is(.chat-empty-heading,.conversation-composer,.conversation-workspace-empty .conversation-message-stage) {
+    width: var(--mobile-content-width);
+    margin-inline: auto;
+  }
   .mobile-app-shell.chat-page .chat-empty-heading {
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
     justify-content: center;
-    gap: 9px;
-    width: var(--mobile-content-width);
-    min-height: 120px;
-    margin: 0 auto;
-    padding: 16px 18px 33px;
-    border-radius: 20px;
+    gap: 5px;
+    min-height: 0;
+    margin-block: 0 12px;
+    padding: 16px var(--mobile-gutter);
+    border-radius: var(--mobile-surface-radius);
     background:
       radial-gradient(ellipse at 100% 0, rgb(67 163 237 / 28%), transparent 62%),
       repeating-radial-gradient(circle at 94% 15%, transparent 0 26px, rgb(191 227 255 / 11%) 27px 28px, transparent 29px 39px),
@@ -387,25 +394,27 @@
   .mobile-app-shell .research-welcome-mark, .mobile-app-shell .research-task-intro { display: none; }
   .mobile-app-shell.chat-page .chat-empty-heading h1 { margin: 0; color: var(--ui-on-primary); font-size: clamp(24px, 6.5vw, 28px); line-height: 1.3; }
   .mobile-app-shell .mobile-research-date { display: flex; align-items: center; gap: 6px; color: #dcecff; font-size: 12px; font-variant-numeric: tabular-nums; }
-  .mobile-app-shell.chat-page .research-studio :is(.conversation-composer,.conversation-workspace-empty .conversation-composer,.conversation-workspace-empty .conversation-message-stage) { width: var(--mobile-content-width); }
   .mobile-app-shell.chat-page .research-studio .conversation-workspace-empty .conversation-message-stage { margin: 16px auto 0; }
   .mobile-app-shell.chat-page .research-studio .conversation-composer { margin-block: 8px; padding: 10px 12px; border-radius: var(--mobile-surface-radius); }
   .mobile-app-shell.chat-page .research-studio .conversation-workspace-empty .conversation-composer {
     min-height: 0;
     margin: 0 auto;
-    padding: 13px 12px 11px;
+    padding: 12px calc(var(--mobile-gutter) - 1px);
     border-color: var(--ui-border);
     border-radius: var(--mobile-surface-radius);
     box-shadow: var(--ui-shadow-raised);
   }
-  .mobile-app-shell.chat-page .research-studio .conversation-workspace-empty .conversation-main:has(> .chat-empty-heading) > .conversation-composer {
-    width: min(624px, calc(100% - 2 * var(--mobile-gutter) - 16px));
-    margin-top: -23px;
+  .mobile-app-shell.chat-page .chat-empty-heading:has(+ .conversation-composer) {
+    margin-bottom: 0;
+    border-radius: var(--mobile-surface-radius) var(--mobile-surface-radius) 0 0;
+  }
+  .mobile-app-shell.chat-page .research-studio .conversation-workspace-empty .chat-empty-heading + .conversation-composer {
+    border-radius: 0 0 var(--mobile-surface-radius) var(--mobile-surface-radius);
   }
   .mobile-app-shell.chat-page .research-studio .conversation-composer textarea { font-size: 16px; }
   .mobile-app-shell .conversation-composer .conversation-pending-source:has(> .text-button) { flex-wrap: wrap; gap: 4px 10px; }
   .mobile-app-shell .conversation-composer .conversation-pending-source > .text-button { flex: none; min-height: 44px; margin: 0; white-space: nowrap; }
-  .mobile-app-shell.chat-page .research-studio .conversation-workspace-empty .conversation-composer textarea { height: 82px; min-height: 82px; padding-top: 4px; }
+  .mobile-app-shell.chat-page .research-studio .conversation-workspace-empty .conversation-composer textarea { height: 72px; min-height: 72px; padding: 4px 0; }
   .mobile-app-shell.chat-page .research-studio .conversation-composer-footer button { min-height: 44px; font-size: var(--ui-label-size); }
   .mobile-app-shell.chat-page .research-studio .conversation-composer-footer .icon-button { min-width: 44px; }
   .mobile-app-shell.chat-page .research-studio .conversation-composer-footer .conversation-submit-actions > .primary-button { min-height: var(--ui-main-action-height); padding-inline: 14px; }
@@ -528,11 +537,43 @@
   }
 }
 
-@media (max-width: 360px) {
-  .mobile-app-shell .screening-tools-trigger { width: 44px; justify-content: center; padding-inline: 0; }
-  .mobile-app-shell .screening-tools-compact-label { display: none; }
+@media (max-width: 480px) {
+  .mobile-app-shell .conversation-draft-context:has(> .conversation-handoff-actions + .screening-scope-editor) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    column-gap: 8px;
+    border-top: 1px solid var(--ui-border-subtle);
+  }
+  .mobile-app-shell .conversation-handoff-actions + .screening-scope-editor { min-width: 0; max-width: 100%; border: 0; overflow-wrap: anywhere; }
+  .mobile-app-shell .conversation-handoff-actions + .screening-scope-editor[open] { flex-basis: 100%; }
+  .mobile-app-shell .conversation-composer-tools { flex: none; width: auto; gap: 4px; }
+  .mobile-app-shell .conversation-composer-tools .screening-settings-trigger { width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: var(--ui-radius-sm); }
+  .mobile-app-shell .conversation-composer-tools .screening-settings-trigger > svg:first-child { width: 18px; height: 18px; }
+  .mobile-app-shell .conversation-composer-tools .screening-settings-trigger > :not(:first-child) { display: none; }
+  .mobile-app-shell .conversation-composer-footer > .research-model-picker { display: contents; }
+  .mobile-app-shell.chat-page .research-studio .conversation-composer-footer { gap: 4px; }
+  .mobile-app-shell.chat-page .research-studio .conversation-composer-footer .model-mode-switch > button { min-width: 44px; padding-inline: 6px; }
+  .mobile-app-shell.chat-page .research-studio .conversation-composer-footer .conversation-submit-actions > .primary-button { padding-inline: 10px; }
+  .mobile-app-shell .screening-studio .conversation-submit-actions {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    flex-basis: 100%;
+    margin-top: 4px;
+  }
+  .mobile-app-shell.chat-page .screening-studio .conversation-composer-footer .conversation-submit-actions > button { justify-content: center; min-height: var(--ui-main-action-height); margin: 0; }
   .mobile-app-shell .research-task-options { grid-template-columns: minmax(0, 1fr); }
   .mobile-app-shell .research-task-options > .research-task-option { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "icon copy arrow"; min-height: 64px; padding-block: 9px; }
+}
+
+@media (max-width: 360px) {
+  .redesigned-workspace.chat-layout.mobile-app-shell { --mobile-gutter: 12px; }
+  .mobile-app-shell .conversation-composer-footer .my-screening-plans-trigger { padding-inline: 4px; }
+  .mobile-app-shell .conversation-composer-footer .my-screening-plans-trigger svg { display: none; }
+  .mobile-app-shell .screening-tools-trigger { width: 44px; justify-content: center; padding-inline: 0; }
+  .mobile-app-shell .screening-tools-compact-label { display: none; }
 }
 
 @media (max-width: 760px) {

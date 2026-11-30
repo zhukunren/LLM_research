@@ -2,6 +2,7 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
 import AuthBoundary from './AuthBoundary'
+import { workspaceName } from './workspaceBrand'
 import WorkspaceTooltips from './components/WorkspaceTooltips'
 import { SecuritiesProvider } from './components/StockSearch'
 import { StockInteractionsProvider } from './components/StockMentions'
@@ -48,6 +49,8 @@ import './workspace-chrome.css'
 import './deployment-layout.css'
 import './research-navigation.css'
 import './mobile-workspace.css'
+
+document.title = workspaceName
 
 const desktopFrame = getKairosDesktopFrameUrl(window.location.href, navigator.userAgent)
 

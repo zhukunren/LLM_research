@@ -10,6 +10,7 @@ import ActiveTasks from './components/ActiveTasks'
 import MobileWorkspaceNavigation, { MobileMoreSheet, MobileServiceNavigation, MobileTabsSheet } from './components/MobileWorkspaceNavigation'
 import WorkspaceTabs from './components/WorkspaceTabs'
 import WorkspacePage from './WorkspacePage'
+import { workspaceName } from './workspaceBrand'
 import { WorkspaceSessionPane } from './WorkspaceSession'
 import { useWorkspaceTabs, type WorkspaceSeed } from './workspaceTabs'
 import type { TabLocation, WorkspaceHandoff } from './workspaceHandoff'
@@ -323,9 +324,9 @@ export default function App() {
     <main id="workspace-main" tabIndex={-1} className="main-shell" aria-busy={isNavigating}>
       {isNavigating && <div className="page-navigation-progress" role="status" aria-label="正在切换页面" />}
       <header className="research-header workspace-tab-header" aria-label="工作区导航与全局操作" data-page={mobileApp ? page : undefined}>
-        {mobileApp ? <button type="button" className="mobile-workspace-title workspace-button" aria-label={`切换页面，当前${mobileTitle}`} aria-haspopup="dialog" aria-expanded={mobileSheet === 'pages'} onClick={() => setMobileSheet('pages')}>
+        {mobileApp ? <button type="button" className="mobile-workspace-title workspace-button" aria-label={`切换页面，当前${mobileTitle}`} aria-describedby="mobile-workspace-brand" aria-haspopup="dialog" aria-expanded={mobileSheet === 'pages'} onClick={() => setMobileSheet('pages')}>
           <span className="mobile-brand-mark"><img src="/brand/soochow-symbol-blue.png" alt="东吴证券" /></span>
-          <span id="mobile-workspace-title">{mobileTitle}</span><ChevronDown size={14} aria-hidden="true" />
+          <span className="mobile-workspace-heading"><small id="mobile-workspace-brand">{workspaceName}</small><span id="mobile-workspace-title">{mobileTitle}</span></span><ChevronDown size={14} aria-hidden="true" />
         </button> : <>
           <div className="workspace-header-leading"><button className="icon-button chat-menu-toggle workspace-button" aria-controls="workspace-navigation" aria-expanded={compactNavigation ? mobileNavigationOpen : !sidebarCollapsed} onClick={() => { if (compactNavigation) setMobileNavigationOpen(value => !value); else setSidebarCollapsed(value => !value) }} aria-label={navigationLabel} data-tooltip={navigationLabel}>{compactNavigation && mobileNavigationOpen ? <X className="mobile-menu-icon" size={19} /> : <Menu className="mobile-menu-icon" size={20} />}{sidebarCollapsed ? <PanelLeftOpen className="desktop-menu-icon" size={19} /> : <PanelLeftClose className="desktop-menu-icon" size={19} />}</button></div>
           <WorkspaceTabs tabs={workspaces.tabs} activeId={workspaces.activeId} onActivate={activateWorkspace} onClose={workspaces.close} canReopen={workspaces.canReopen} onReopen={reopenWorkspace} onMove={workspaces.move} onCloseOthers={id => { beginConversationNavigation(); workspaces.closeOthers(id) }} onCloseSide={(id, side) => { beginConversationNavigation(); workspaces.closeSide(id, side) }} onCloseAll={() => { beginConversationNavigation(); workspaces.closeAll() }} newWorkflow={workspaceArea} onNew={() => newResearch(workspaceArea)} />

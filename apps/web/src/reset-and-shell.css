@@ -6,7 +6,7 @@
   --ui-viewport-height: calc(var(--mobile-viewport-height, 100dvh) / var(--ui-page-scale));
 }
 
-@media screen {
+@media screen and (width > 760px) {
   @supports (zoom: .8) {
     :root { --ui-page-scale: .8; }
   }
@@ -39,19 +39,11 @@ html:has(.kairos-desktop-viewport) body {
 }
 
 .kairos-desktop-viewport {
-  position: relative;
+  display: block;
   width: 100%;
   height: 100dvh;
-  overflow: clip;
-  background: var(--ui-canvas);
-}
-
-.kairos-desktop-viewport iframe {
-  position: absolute;
-  top: 0;
-  left: 0;
   border: 0;
-  transform-origin: top left;
+  background: var(--ui-canvas);
 }
 
 body {

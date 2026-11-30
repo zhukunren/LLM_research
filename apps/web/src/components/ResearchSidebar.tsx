@@ -5,6 +5,7 @@ import { BookOpen, ChevronDown, MessageCircle, Plus, Radio, Search, Send, Settin
 import { api, conversationWorkflow, type ConversationScope, type WorkflowType } from '../api'
 import { clientServiceMenus, workspaceMenus, type PageId, type ServiceView } from '../navigation'
 import { trapDialogTab } from '../keyboard'
+import { workspaceName } from '../workspaceBrand'
 import ConversationHistoryItem, { type RecentConversation, type ConversationHistoryChange } from './ConversationHistoryItem'
 
 const toolMenus = workspaceMenus.filter(item => ['qmt', 'patterns', 'etf', 'data-download'].includes(item.id))
@@ -63,7 +64,7 @@ export default function ResearchSidebar({ page, conversationId, revision, mobile
     }}>
       {historyOnly ? <header className="mobile-sheet-header"><h2>对话记录</h2><button ref={close} type="button" className="icon-button mobile-icon-button workspace-button" aria-label="关闭对话记录" onClick={onClose}><X size={20} aria-hidden="true" /></button></header> : <>
       <div className="chat-brand"><img className="chat-brand-full" src="/brand/soochow-blue.png" alt="东吴证券 SOOCHOW SECURITIES" /><img className="chat-brand-symbol" src="/brand/soochow-symbol-blue.png" alt="东吴证券" /><button ref={close} className="icon-button chat-sidebar-close workspace-button" aria-label="关闭工作导航" onClick={onClose}><X size={19} /></button></div>
-      <div className="chat-workspace-name">张家港营业部投研工作台</div>
+      <div className="chat-workspace-name">{workspaceName}</div>
       <div className="workspace-mode-switch" role="group" aria-label="研究与服务切换">
         <button type="button" aria-label="切换到研究" data-tooltip="研究" aria-pressed={!isService} onClick={() => { if (isService) { if (onResearch) onResearch(); else onNavigate('screening') } }} className="workspace-button"><MessageCircle size={16} /><span>研究</span></button>
         <button type="button" aria-label="切换到服务" data-tooltip="服务" aria-pressed={isService} onClick={() => { if (!isService) onNavigate('client-service') }} className="workspace-button"><Send size={16} /><span>服务</span></button>
