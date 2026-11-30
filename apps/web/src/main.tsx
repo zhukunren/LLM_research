@@ -53,8 +53,10 @@ import './mobile-workspace.css'
 document.title = workspaceName
 
 const navigationWindow = workspaceNavigationWindow()
-const desktopOnly = document.documentElement.dataset.workspaceLayout === 'desktop'
-const desktopFrame = navigationWindow === window ? getWorkspaceFrameUrl(window.location.href, navigator.userAgent, desktopOnly) : null
+const layout = document.documentElement.dataset.workspaceLayout
+const desktopOnly = layout === 'desktop'
+const tabbedNavigation = layout === 'tabs'
+const desktopFrame = !tabbedNavigation && navigationWindow === window ? getWorkspaceFrameUrl(window.location.href, navigator.userAgent, desktopOnly) : null
 if (navigationWindow !== window) {
   // Links and sign-in redirects use the visible browser address and its history.
   window.history.replaceState(null, '', navigationWindow.location.href)
@@ -66,6 +68,6 @@ if (navigationWindow !== window) {
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     {desktopFrame ? <WorkspaceViewport address={desktopFrame} desktopOnly={desktopOnly} />
-      : <WorkspaceTooltips><AuthBoundary><SecuritiesProvider><StockInteractionsProvider><App /></StockInteractionsProvider></SecuritiesProvider></AuthBoundary></WorkspaceTooltips>}
+      : <WorkspaceTooltips><AuthBoundary><SecuritiesProvider><StockInteractionsProvider><App tabbedNavigation={tabbedNavigation} /></StockInteractionsProvider></SecuritiesProvider></AuthBoundary></WorkspaceTooltips>}
   </React.StrictMode>,
 )

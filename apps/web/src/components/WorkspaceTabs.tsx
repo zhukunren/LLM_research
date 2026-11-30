@@ -56,6 +56,23 @@ export default function WorkspaceTabs({ tabs, activeId, onActivate, onClose, onC
     if (!scrollFrame.current) scrollFrame.current = requestAnimationFrame(scrollDuringDrag)
   }
   useEffect(() => () => cancelAnimationFrame(scrollFrame.current), [])
+  useLayoutEffect(() => {
+    const strip = list.current
+    const selected = strip?.querySelector<HTMLElement>('.workspace-tab-item[data-active=true]')
+    if (!strip || !selected) return
+    const reveal = () => {
+      if (strip.scrollWidth <= strip.clientWidth) return
+      const view = workspaceRect(strip), tab = workspaceRect(selected)
+      if (tab.left < view.left || tab.width >= view.width) strip.scrollLeft += tab.left - view.left
+      else if (tab.right > view.right) strip.scrollLeft += tab.right - view.right
+    }
+    reveal()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(reveal)
+    observer.observe(strip)
+    observer.observe(selected)
+    return () => observer.disconnect()
+  }, [activeId])
   useEffect(() => { if (draggingId && !tabs.some(tab => tab.id === draggingId)) finishDrag() }, [tabs, draggingId])
   function focusTab(id?: string) {
     const target = id ? list.current?.querySelector<HTMLButtonElement>(`#workspace-tab-${id}`) : null

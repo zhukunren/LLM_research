@@ -32,7 +32,7 @@ const isPendingPatterns = (value: unknown): value is PendingPatterns => !!value 
   && Object.values(value).every(items => Array.isArray(items) && items.every(isScreeningPatternSelection))
 const compactNavigationQuery = '(max-width: 900px)'
 
-export default function App() {
+export default function App({ tabbedNavigation = false }: { tabbedNavigation?: boolean }) {
   const [isNavigating, startNavigation] = useTransition()
   const workspaces = useWorkspaceTabs()
   const { route } = workspaces.activeTab, { page } = route
@@ -42,7 +42,10 @@ export default function App() {
   const [quickNavigationOpen, setQuickNavigationOpen] = useState(false)
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false)
   const [compactNavigation, setCompactNavigation] = useState(() => window.matchMedia?.(compactNavigationQuery).matches ?? false)
-  const [mobileApp, setMobileApp] = useState(() => window.matchMedia?.(mobileWorkspaceQuery).matches ?? false)
+  const [smallViewport, setSmallViewport] = useState(() => window.matchMedia?.(mobileWorkspaceQuery).matches ?? false)
+  const mobileApp = smallViewport && !tabbedNavigation
+  const compactTabs = tabbedNavigation && compactNavigation
+  const narrowSurface = mobileApp || compactTabs
   const [mobileSheet, setMobileSheet] = useState<'more' | 'pages' | null>(null)
   const [sidebarRevision, setSidebarRevision] = useState(0)
   const [conversationUpdate, setConversationUpdate] = useState<({ id: string } & ConversationHistoryChange)>()
@@ -250,13 +253,13 @@ export default function App() {
   useEffect(() => {
     const media = window.matchMedia?.(mobileWorkspaceQuery)
     if (!media) return
-    const onChange = () => { setMobileApp(media.matches); setMobileSheet(null); setMobileNavigationOpen(false) }
+    const onChange = () => { setSmallViewport(media.matches); setMobileSheet(null); setMobileNavigationOpen(false) }
     media.addEventListener('change', onChange)
     return () => media.removeEventListener('change', onChange)
   }, [])
   useEffect(() => {
     const viewport = window.visualViewport
-    if (!mobileApp) return
+    if (!smallViewport) return
     const root = document.documentElement
     let availableWidth = window.innerWidth
     let availableHeight = window.innerHeight
@@ -290,7 +293,7 @@ export default function App() {
       root.style.removeProperty('--mobile-viewport-height')
       root.removeAttribute('data-mobile-keyboard')
     }
-  }, [mobileApp])
+  }, [smallViewport])
   useEffect(() => {
     const handleKeyboardShortcuts = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
@@ -311,9 +314,9 @@ export default function App() {
 
   const mobileTitle = showTaskTypes && !route.screeningMethod ? (page === 'screening' ? '研究对话' : '选股对话') : workspaces.activeTab.title
   const showResearchNavigation = mobileApp ? page === 'conditions' || route.screeningMethod === 'pattern' : !isService && (workspaceArea === 'screening' || showTaskTypes)
-  const researchNavigation = showResearchNavigation && <ResearchWorkspaceNavigation compact={mobileApp} showTaskTypes={showTaskTypes && !mobileApp} screeningMethod={route.screeningMethod} workspace={workspaceArea} page={page} view={route.view} onTaskTypeChange={switchTaskType} onScreeningView={openScreeningView} onFixedRules={openFixedRules} onPatternSamples={openPatternSamples} />
+  const researchNavigation = showResearchNavigation && <ResearchWorkspaceNavigation compact={narrowSurface} showTaskTypes={showTaskTypes && !mobileApp} screeningMethod={route.screeningMethod} workspace={workspaceArea} page={page} view={route.view} onTaskTypeChange={switchTaskType} onScreeningView={openScreeningView} onFixedRules={openFixedRules} onPatternSamples={openPatternSamples} />
 
-  return <div className={`app-shell redesigned-workspace chat-layout viewport-workspace ${page === 'screening' || page === 'conditions' && (route.view ?? 'conversation') === 'conversation' ? 'chat-page' : 'tool-page'} ${mobileApp ? 'mobile-app-shell' : ''} ${mobileNavigationOpen ? 'mobile-navigation-open' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+  return <div className={`app-shell redesigned-workspace chat-layout viewport-workspace ${page === 'screening' || page === 'conditions' && (route.view ?? 'conversation') === 'conversation' ? 'chat-page' : 'tool-page'} ${narrowSurface ? 'mobile-app-shell' : ''} ${mobileNavigationOpen ? 'mobile-navigation-open' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
     <a className="skip-to-content" href="#workspace-main" onClick={event => { event.preventDefault(); document.getElementById('workspace-main')?.focus() }}>跳到页面内容</a>
     <ResearchSidebar serviceView={route.serviceView} historyOnly={mobileApp} historyNavigation={historyNavigation} onServiceView={openServiceView} onConversationChange={(id, changes) => {
       setSidebarRevision(value => value + 1)
@@ -323,12 +326,12 @@ export default function App() {
     }} workspace={workspaceArea} onResearch={returnToResearch} busy={assistantLaunch.state.loading} onAssistant={launchAssistant} page={page} conversationId={route.conversationId} revision={sidebarRevision} mobileOpen={mobileNavigationOpen} onClose={() => setMobileNavigationOpen(false)} onNavigate={navigateFromMenu} onNewResearch={() => newResearch()} onNewScreening={() => newResearch('screening')} onConversation={(id, scope, workflow) => void resumeResearch(id, scope, workflow, undefined, true)} onSearch={openQuickNavigation} onSettings={() => { setMobileNavigationOpen(false); setSystemOpen(true) }} />
     <main id="workspace-main" tabIndex={-1} className="main-shell" aria-busy={isNavigating}>
       {isNavigating && <div className="page-navigation-progress" role="status" aria-label="正在切换页面" />}
-      <header className="research-header workspace-tab-header" aria-label="工作区导航与全局操作" data-page={mobileApp ? page : undefined}>
+      <header className="research-header workspace-tab-header" aria-label="工作区导航与全局操作" data-page={narrowSurface ? page : undefined}>
         {mobileApp ? <button type="button" className="mobile-workspace-title workspace-button" aria-label={`切换页面，当前${mobileTitle}`} aria-describedby="mobile-workspace-brand" aria-haspopup="dialog" aria-expanded={mobileSheet === 'pages'} onClick={() => setMobileSheet('pages')}>
           <span className="mobile-brand-mark"><img src="/brand/soochow-symbol-blue.png" alt="东吴证券" /></span>
           <span className="mobile-workspace-heading"><small id="mobile-workspace-brand">{workspaceName}</small><span id="mobile-workspace-title">{mobileTitle}</span></span><ChevronDown size={14} aria-hidden="true" />
         </button> : <>
-          <div className="workspace-header-leading"><button className="icon-button chat-menu-toggle workspace-button" aria-controls="workspace-navigation" aria-expanded={compactNavigation ? mobileNavigationOpen : !sidebarCollapsed} onClick={() => { if (compactNavigation) setMobileNavigationOpen(value => !value); else setSidebarCollapsed(value => !value) }} aria-label={navigationLabel} data-tooltip={navigationLabel}>{compactNavigation && mobileNavigationOpen ? <X className="mobile-menu-icon" size={19} /> : <Menu className="mobile-menu-icon" size={20} />}{sidebarCollapsed ? <PanelLeftOpen className="desktop-menu-icon" size={19} /> : <PanelLeftClose className="desktop-menu-icon" size={19} />}</button></div>
+          <div className="workspace-header-leading"><button className="icon-button chat-menu-toggle workspace-button" aria-controls="workspace-navigation" aria-expanded={compactNavigation ? mobileNavigationOpen : !sidebarCollapsed} onClick={() => { if (compactNavigation) setMobileNavigationOpen(value => !value); else setSidebarCollapsed(value => !value) }} aria-label={navigationLabel} data-tooltip={navigationLabel}>{compactNavigation && mobileNavigationOpen ? <X className="mobile-menu-icon" size={19} /> : <Menu className="mobile-menu-icon" size={20} />}{sidebarCollapsed ? <PanelLeftOpen className="desktop-menu-icon" size={19} /> : <PanelLeftClose className="desktop-menu-icon" size={19} />}</button>{compactTabs && <span className="compact-branch-name">{workspaceName}</span>}</div>
           <WorkspaceTabs tabs={workspaces.tabs} activeId={workspaces.activeId} onActivate={activateWorkspace} onClose={workspaces.close} canReopen={workspaces.canReopen} onReopen={reopenWorkspace} onMove={workspaces.move} onCloseOthers={id => { beginConversationNavigation(); workspaces.closeOthers(id) }} onCloseSide={(id, side) => { beginConversationNavigation(); workspaces.closeSide(id, side) }} onCloseAll={() => { beginConversationNavigation(); workspaces.closeAll() }} newWorkflow={workspaceArea} onNew={() => newResearch(workspaceArea)} />
         </>}
         <div className="research-header-actions">
