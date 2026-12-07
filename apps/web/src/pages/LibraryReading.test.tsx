@@ -129,11 +129,83 @@ it('runs report indexing and upload only through the management actions', async 
   await screen.findByText('新增 1 份研报。')
   await waitFor(() => expect(screen.getByRole('button', { name: '资料管理' })).toBeEnabled())
   await user.click(screen.getByRole('button', { name: '资料管理' }))
-  await user.click(screen.getByRole('menuitem', { name: '上传 PDF' }))
+  await user.click(screen.getByRole('menuitem', { name: '批量上传 PDF' }))
   await user.upload(screen.getByLabelText('上传研报 PDF'), new File(['%PDF-test'], 'new.pdf', { type: 'application/pdf' }))
   await screen.findByText('PDF 已导入，正在整理研报字典。')
   await user.click(screen.getByRole('button', { name: '研究当前资料' }))
   expect(describe).toHaveBeenLastCalledWith({ source_document_id: 'two', source_page: 1, title: '上传的新报告' })
+})
+
+it('uploads a selection in order and refreshes the catalog for the successful PDFs', async () => {
+  const user = userEvent.setup()
+  const first = new File(['%PDF-test'], 'report.pdf', { type: 'application/pdf' })
+  const tooLarge = new File(['%PDF-test'], 'large.pdf', { type: 'application/pdf' })
+  Object.defineProperty(tooLarge, 'size', { value: 50 * 1024 * 1024 + 1 })
+  const invalid = new File(['invalid'], 'invalid.pdf', { type: 'application/pdf' })
+  const unindexed = new File(['%PDF-test'], 'unindexed.pdf', { type: 'application/pdf' })
+  const scan = new File(['%PDF-test'], 'scan.pdf')
+  const documents = [
+    { id: 'report', title: '新研报', filename: first.name, pages: 2, parse_status: 'indexed', metadata_status: 'ready' },
+    { id: 'scan', title: '扫描版公告', filename: scan.name, pages: 1, parse_status: 'no_text', metadata_status: 'ready' },
+  ]
+  const imported: typeof documents = []
+  const sent: string[] = []
+  let finishFirst!: () => void
+  const firstUpload = new Promise<void>(resolve => { finishFirst = resolve })
+  mocked.mockImplementation(async (path, options) => {
+    if (path === '/documents') return { items: [...imported] }
+    if (path !== '/documents/upload') return { queued: 0 }
+    const file = (options!.body as FormData).get('file') as File
+    expect(file.type).toBe('application/pdf')
+    sent.push(file.name)
+    if (file.name === first.name) await firstUpload
+    if (file.name === invalid.name) throw new Error('文件内容不是有效 PDF')
+    if (file.name === unindexed.name) return { result: { status: 'failed', reason: '无法读取正文' } }
+    const document = documents.find(item => item.filename === file.name)!
+    imported.push(document)
+    return { result: { id: document.id, status: document.parse_status } }
+  })
+  render(<ReportPage />)
+  await screen.findByText('暂无研报。')
+  await user.click(screen.getByRole('button', { name: '资料管理' }))
+  await user.click(screen.getByRole('menuitem', { name: '批量上传 PDF' }))
+  const input = screen.getByLabelText('上传研报 PDF')
+  await user.upload(input, [first, tooLarge, invalid, unindexed, scan])
+  expect(sent).toEqual([first.name])
+  expect(screen.getByRole('button', { name: '资料管理' })).toBeDisabled()
+
+  await act(async () => { finishFirst() })
+  await screen.findByText('已导入 2 / 5 份 PDF。其中 1 份没有可提取文字。')
+  expect(sent).toEqual([first.name, invalid.name, unindexed.name, scan.name])
+  const errors = screen.getByRole('alert')
+  expect(errors).toHaveTextContent('「large.pdf」超过单份 PDF 的 50 MB 上限。')
+  expect(errors).toHaveTextContent('「invalid.pdf」上传失败。文件内容不是有效 PDF')
+  expect(errors).toHaveTextContent('「unindexed.pdf」已保存，正文索引失败。无法读取正文')
+  expect(await screen.findByRole('button', { name: /扫描版公告/ })).toBeInTheDocument()
+  expect(screen.getByRole('img', { name: 'PDF 1' })).toHaveAttribute('data-url', '/api/v1/documents/report/pdf')
+  expect(input).toBeEnabled()
+})
+
+it('does not submit the remaining PDFs after the report page closes', async () => {
+  const user = userEvent.setup()
+  let finishUpload!: () => void
+  const pending = new Promise<void>(resolve => { finishUpload = resolve })
+  mocked.mockImplementation(async path => {
+    if (path === '/documents') return { items: [] }
+    if (path === '/documents/upload') {
+      await pending
+      return { result: { id: 'report', status: 'indexed' } }
+    }
+    return { queued: 0 }
+  })
+  const view = render(<ReportPage />)
+  await user.upload(screen.getByLabelText('上传研报 PDF'), ['first.pdf', 'second.pdf'].map(name => new File(['%PDF-test'], name, { type: 'application/pdf' })))
+  const uploadCalls = () => mocked.mock.calls.filter(([path]) => path === '/documents/upload')
+  expect(uploadCalls()).toHaveLength(1)
+  view.unmount()
+  expect(uploadCalls()[0][1]?.signal?.aborted).toBe(true)
+  await act(async () => { finishUpload() })
+  expect(uploadCalls()).toHaveLength(1)
 })
 
 it('fills a recent description and sends the news date range with the requirement', async () => {

@@ -54,11 +54,12 @@ export default function ReportPage({ onDescribe, onDefineCondition, onSourceChan
   const [loadError, setLoadError] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [notice, setNotice] = useState('')
-  const [actionError, setActionError] = useState('')
+  const [actionErrors, setActionErrors] = useState<string[]>([])
   const [busy, setBusy] = useState('')
   const [modelMode, setModelMode] = useState<ModelMode>('instant')
   const [mobileView, setMobileView] = useSessionState<'catalog' | 'reader'>('report.mobileView', 'catalog', (value): value is 'catalog' | 'reader' => value === 'catalog' || value === 'reader')
   const uploadInput = useRef<HTMLInputElement>(null)
+  const actionRequest = useRef<AbortController | null>(null)
   const searchVersion = useRef(0)
   const searchRequest = useRef<AbortController | null>(null)
   const selected = docs.find(item => item.id === selectedId)
@@ -85,6 +86,7 @@ export default function ReportPage({ onDescribe, onDefineCondition, onSourceChan
   const pending = docs.filter(item => ['queued', 'running'].includes(item.metadata_status)).length
 
   useEffect(() => { setPageInput(String(page)) }, [page, selectedId])
+  useEffect(() => () => actionRequest.current?.abort(), [])
   useEffect(() => {
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -105,9 +107,9 @@ export default function ReportPage({ onDescribe, onDefineCondition, onSourceChan
     let active = true
     void api<{ queued: number; message?: string }>('/documents/catalog', { method: 'POST' }).then(result => {
       if (!active) return
-      if (result.message) setNotice(result.message)
+      if (result.message) setNotice(current => current || result.message || '')
       if (result.queued) setRefresh(value => value + 1)
-    }).catch(error => { if (active) setActionError(error.message) })
+    }).catch(error => { if (active) setActionErrors(current => current.length ? current : [error.message]) })
     return () => { active = false }
   }, [])
   useEffect(() => {
@@ -171,22 +173,62 @@ export default function ReportPage({ onDescribe, onDefineCondition, onSourceChan
     }
   }
 
-  async function action(name: string, task: () => Promise<void>) {
-    if (busy) return
-    setBusy(name); setNotice(''); setActionError('')
-    try { await task(); setRefresh(value => value + 1) }
-    catch (error) { setActionError((error as Error).message) }
-    finally { setBusy('') }
+  async function action(label: string, task: (signal: AbortSignal) => Promise<void>) {
+    if (actionRequest.current) return
+    const controller = new AbortController()
+    actionRequest.current = controller
+    setBusy(label)
+    setNotice('')
+    setActionErrors([])
+    try {
+      await task(controller.signal)
+      if (!controller.signal.aborted) setRefresh(value => value + 1)
+    } catch (error) {
+      if (!controller.signal.aborted) setActionErrors([(error as Error).message])
+    } finally {
+      actionRequest.current = null
+      if (!controller.signal.aborted) setBusy('')
+    }
   }
-  async function upload(file?: File) {
-    if (!file) return
-    if (file.size > 50 * 1024 * 1024) { setActionError('单个 PDF 不能超过 50 MB'); return }
-    await action('upload', async () => {
-      const form = new FormData(); form.append('file', file)
-      const result = await api<{ result?: { id?: string; status: string; reason?: string } }>('/documents/upload', { method: 'POST', body: form })
-      if (result.result?.status === 'failed') throw new Error('PDF 已保存，正文索引失败：' + (result.result.reason || '请检查文件后重新索引。'))
-      if (result.result?.id) setSelectedId(result.result.id)
-      setNotice(result.result?.status === 'no_text' ? 'PDF 已导入，可直接阅读。此文件没有可提取文字。' : 'PDF 已导入，正在整理研报字典。')
+  async function upload(files: File[]) {
+    if (!files.length) return
+    await action('正在上传…', async signal => {
+      let imported = 0
+      let withoutText = 0
+      let firstImportedId: string | undefined
+      const errors: string[] = []
+      for (const [index, file] of files.entries()) {
+        if (signal.aborted) return
+        if (file.size > 50 * 1024 * 1024) {
+          errors.push(`「${file.name}」超过单份 PDF 的 50 MB 上限。`)
+          continue
+        }
+        if (files.length > 1) setBusy(`正在上传 ${index + 1} / ${files.length}…`)
+        try {
+          const form = new FormData()
+          const pdf = file.type ? file : file.slice(0, file.size, 'application/pdf')
+          form.append('file', pdf, file.name)
+          const { result } = await api<{ result: { id?: string; status: string; reason?: string } | null }>('/documents/upload', { method: 'POST', body: form, signal })
+          if (signal.aborted) return
+          if (!result || result.status === 'failed') {
+            errors.push(`「${file.name}」已保存，正文索引失败。${result?.reason || '请检查文件后重新索引。'}`)
+            continue
+          }
+          firstImportedId ??= result.id
+          imported += 1
+          if (result.status === 'no_text') withoutText += 1
+        } catch (error) {
+          if (signal.aborted) return
+          errors.push(`「${file.name}」上传失败。${(error as Error).message}`)
+        }
+      }
+      if (firstImportedId) setSelectedId(firstImportedId)
+      setActionErrors(errors)
+      if (files.length === 1 && imported) {
+        setNotice(withoutText ? 'PDF 已导入，可直接阅读。此文件没有可提取文字。' : 'PDF 已导入，正在整理研报字典。')
+      } else if (imported) {
+        setNotice(`已导入 ${imported} / ${files.length} 份 PDF。${withoutText ? `其中 ${withoutText} 份没有可提取文字。` : ''}`)
+      }
     })
   }
   function setPage(number: number) {
@@ -205,16 +247,31 @@ export default function ReportPage({ onDescribe, onDefineCondition, onSourceChan
   }
   return <StockText><div className="report-reading-workspace library-reading-workspace" data-mobile-view={mobileView}>
     {notice && <div className="library-feedback workspace-feedback workspace-feedback-success" role="status">{notice}<button className="icon-button workspace-button" aria-label="关闭研报提示" onClick={() => setNotice('')}><X size={14} /></button></div>}
-    {actionError && <div className="library-error workspace-error" role="alert">{actionError}<button className="icon-button workspace-button" aria-label="关闭研报错误" onClick={() => setActionError('')}><X size={14} /></button></div>}
+    {!!actionErrors.length && <div className="library-error workspace-error" role="alert">
+      {actionErrors.length === 1 ? actionErrors[0] : <ul className="report-upload-errors" tabIndex={0}>
+        {actionErrors.map((message, index) => <li key={index}>{message}</li>)}
+      </ul>}
+      <button className="icon-button workspace-button" aria-label="关闭研报错误" onClick={() => setActionErrors([])}><X size={14} /></button>
+    </div>}
     <nav className="library-mobile-switch" aria-label="研报列表与阅读切换"><button type="button" aria-pressed={mobileView === 'catalog'} onClick={() => setMobileView('catalog')} className="workspace-button">研报列表</button><button type="button" aria-pressed={mobileView === 'reader'} disabled={!selected} onClick={() => setMobileView('reader')} className="workspace-button">阅读研报</button></nav>
     <div className="report-reading-layout">
       <aside className="report-catalog library-catalog-pane" ref={catalog} aria-label="研报列表">
-        <div className="report-catalog-heading library-catalog-heading"><div className="library-catalog-title"><strong>本地研报</strong><span>{filteredDocs.length} / {docs.length} 份</span></div><LibraryManagementMenu context={'report:' + selectedId} busy={busy === 'upload' ? '正在上传…' : busy === 'index' ? '正在索引…' : busy ? '正在整理…' : ''}>{close => <>
-          <button type="button" role="menuitem" className="workspace-button" onClick={() => { close(); uploadInput.current?.click() }}><Upload size={14} />上传 PDF</button>
-          <button type="button" role="menuitem" className="workspace-button" onClick={() => { close(); void action('index', async () => { const result = await api<{ imported: number; failed: number }>('/documents/import-local', { method: 'POST' }); setNotice('新增 ' + result.imported + ' 份研报' + (result.failed ? '，' + result.failed + ' 份未能读取。' : '。')) }) }}><RefreshCw size={14} />索引本地研报</button>
+        <div className="report-catalog-heading library-catalog-heading"><div className="library-catalog-title"><strong>本地研报</strong><span>{filteredDocs.length} / {docs.length} 份</span></div><LibraryManagementMenu context={'report:' + selectedId} busy={busy}>{close => <>
+          <button type="button" role="menuitem" className="workspace-button" onClick={() => { close(); uploadInput.current?.click() }}><Upload size={14} />批量上传 PDF</button>
+          <button type="button" role="menuitem" className="workspace-button" onClick={() => {
+            close()
+            void action('正在索引…', async signal => {
+              const result = await api<{ imported: number; failed: number }>('/documents/import-local', { method: 'POST', signal })
+              if (!signal.aborted) setNotice('新增 ' + result.imported + ' 份研报' + (result.failed ? '，' + result.failed + ' 份未能读取。' : '。'))
+            })
+          }}><RefreshCw size={14} />索引本地研报</button>
           <button type="button" role="menuitem" className="workspace-button" disabled={loading} onClick={() => { close(); setRefresh(value => value + 1) }}><RefreshCw size={14} />刷新资料列表</button>
         </>}</LibraryManagementMenu>{pending > 0 && <small>{pending} 份整理中</small>}</div>
-        <input ref={uploadInput} type="file" accept="application/pdf" disabled={!!busy} aria-label="上传研报 PDF" className="library-hidden-upload" onChange={event => { void upload(event.target.files?.[0]); event.target.value = '' }} />
+        <input ref={uploadInput} type="file" accept=".pdf,application/pdf" multiple disabled={!!busy} aria-label="上传研报 PDF" className="library-hidden-upload" onChange={event => {
+          const files = Array.from(event.currentTarget.files ?? [])
+          event.currentTarget.value = ''
+          void upload(files)
+        }} />
         <form onSubmit={event => { event.preventDefault(); retrySearch() }} className="library-search report-search workspace-form workspace-field-shell"><Search size={16} /><input aria-label="搜索研报" placeholder="标题、代码、分析师或正文" value={query} onChange={event => changeQuery(event.target.value)} className="workspace-field" />{query && <button type="button" className="icon-button workspace-button" aria-label="清除研报搜索" onClick={() => changeQuery('')}><X size={14} /></button>}<button className="text-button workspace-button" aria-label="搜索" type="submit" disabled={searching}>{searching ? '检索中…' : '搜索'}</button></form>
         <div className="segmented compact-segment" role="group" aria-label="研报搜索方式"><button type="button" className={["workspace-button", searchMode === 'smart' ? 'selected' : ''].filter(Boolean).join(' ')} aria-pressed={searchMode === 'smart'} onClick={() => changeSearchMode('smart')}>扩展搜索</button><button type="button" className={["workspace-button", searchMode === 'exact' ? 'selected' : ''].filter(Boolean).join(' ')} aria-pressed={searchMode === 'exact'} onClick={() => changeSearchMode('exact')}>精确匹配</button></div>
         {normalizedQuery && (searchInfo?.coverage_note || !!searchInfo?.expanded_terms?.length) && <p className="workbench-help">{searchInfo?.coverage_note}{!!searchInfo?.expanded_terms?.length && <span> 相关词：{searchInfo.expanded_terms.join('、')}</span>}</p>}
@@ -247,7 +304,7 @@ export default function ReportPage({ onDescribe, onDefineCondition, onSourceChan
           <div className="report-reading-meta"><span>{selected.metadata?.fields?.stock_name?.value} {selected.stock_code}</span><span>{selected.metadata?.fields?.broker?.value || '券商待识别'}</span><span>{selected.publication_date ?? '日期待识别'}</span></div>
           <details key={selected.id} className="report-info-details"><summary>{selected.metadata_status === 'failed' ? '研报信息 · 待核对' : '研报信息'}</summary>
           {mobile && <a className="quiet-button workspace-button" href={pdfUrl} target="_blank" rel="noreferrer"><ArrowUpRight size={14} />在浏览器中打开原文</a>}
-          {selected.metadata_status === 'failed' && <div className="library-error workspace-error">{selected.metadata_error?.replace(/研报字典字段 (\w+) 的第 (\d+) 页证据无法在原文核对/, (_, field: string, number: string) => `第 ${number} 页未能核实「${fieldLabels[field] || '研报信息'}」。`) || '研报信息待核对。'} <ModelModeSwitch value={modelMode} disabled={!!busy} onChange={setModelMode} /> <button className="text-button workspace-button" disabled={!!busy} onClick={() => action('retry', async () => { await api('/documents/catalog?retry_failed=true&model_mode=' + modelMode, { method: 'POST' }) })}>重新整理</button></div>}
+          {selected.metadata_status === 'failed' && <div className="library-error workspace-error">{selected.metadata_error?.replace(/研报字典字段 (\w+) 的第 (\d+) 页证据无法在原文核对/, (_, field: string, number: string) => `第 ${number} 页未能核实「${fieldLabels[field] || '研报信息'}」。`) || '研报信息待核对。'} <ModelModeSwitch value={modelMode} disabled={!!busy} onChange={setModelMode} /> <button className="text-button workspace-button" disabled={!!busy} onClick={() => action('正在整理…', async signal => { await api('/documents/catalog?retry_failed=true&model_mode=' + modelMode, { method: 'POST', signal }) })}>重新整理</button></div>}
           <dl className="report-dictionary">{[
             ['代码', selected.stock_code], ['股票名称', selected.metadata?.fields?.stock_name?.value],
             ['标题', selected.metadata?.fields?.title?.value ?? selected.title], ['分析师', selected.metadata?.fields?.analysts?.value],

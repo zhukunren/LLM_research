@@ -6,3 +6,9 @@
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
+
+.report-upload-errors {
+  max-height: 8rem;
+  overflow-y: auto;
+  padding-inline-start: 1.25rem;
+}
